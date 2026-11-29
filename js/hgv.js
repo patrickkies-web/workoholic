@@ -142,6 +142,41 @@
     ]]
   ];
   const VERH_ALL = VERH.flatMap(([, items]) => items);
+  /**
+   * Satzbau je Gruppe, damit nicht jeder Satz mit „Sie“ beginnt: Einleitung vorn, Pronomen hinter das Verb
+   * („Dabei sprach sie …“, „Während des Gesprächs blickte sie …“). Gruppen ohne Einleitung bekommen ein
+   * wechselndes Verbindungswort („Zudem“, „Außerdem“ …); der erste Satz des Absatzes beginnt mit der Person.
+   */
+  const VERH_LEAD = { 'Stimme und Sprache': 'Dabei', 'Blick und Abstand': 'Während des Gesprächs', 'Gegenüber der beschuldigten Person': 'Gegenüber den Beamten' };
+  /** Äußeres als Nomen: „Äußerlich fielen Tränenspuren im Gesicht und zerzauste Haare auf.“ – [Nominalgruppe, Plural] */
+  const VERH_NOM = { traenenS: ['Tränenspuren im Gesicht', 1], schminke: ['verlaufene Schminke', 0], haare: ['zerzauste Haare', 1], riss: ['zerrissene Kleidung', 0], unordnung: ['in Unordnung geratene Kleidung', 0], blutK: ['Blut an der Kleidung', 0], blutH: ['Blut an den Händen', 0] };
+  /** Verbindungswörter, die sich abwechseln, wenn mehrere Sätze dieselbe Person beschreiben. */
+  const VERBINDER = ['Zudem', 'Außerdem', 'Darüber hinaus'];
+  /** Selbst geschriebener Satz – der Satzfluss ändert ihn nicht. */
+  const frei = x => Object.assign(new String(x), { frei: true });
+  const letzterSatz = s => { const a = str(s).split(/(?<=[.!?])\s+(?=[A-ZÄÖÜ„])/); return a[a.length - 1] || ''; };
+  /**
+   * Satzfluss: Beginnen zwei aufeinanderfolgende Sätze mit demselben Pronomen („Sie … Sie …“), wird der zweite umgestellt –
+   * Verbindungswort vorn, Pronomen hinter das Verb: „Zudem wurde sie …“. Nur für erzeugte Sätze (Prädikat nach dem Pronomen).
+   */
+  function fluss(list) {
+    const out = []; let k = 0;
+    for (const s of list.filter(Boolean)) {
+      if (s.frei) { out.push(String(s)); continue; } // selbst geschrieben: bleibt, wie es ist
+      const pv = letzterSatz(out[out.length - 1]).split(' ');
+      // „Die Geschädigte ist … Die Geschädigte ist …“ → zweites Mal als Pronomen („Sie ist …“)
+      const n2 = /^(Der|Die|Das) ([A-ZÄÖÜ][a-zäöüß]+) ([a-zäöüß][\s\S]*)$/.exec(s);
+      if (n2 && pv[0] === n2[1] && pv[1] === n2[2] && pv[2] !== 'und') { out.push(`${{ Der: 'Er', Die: 'Sie', Das: 'Es' }[n2[1]]} ${n2[3]}`); continue; }
+      const m = /^(Sie|Er) ([a-zäöüß]\S*) ([\s\S]+)$/.exec(s), vor = pv[0];
+      if (m && vor === m[1]) {
+        let c = '';
+        for (let j = 0; j < VERBINDER.length && !c; j++) { const x = VERBINDER[(k + j) % VERBINDER.length]; if (!s.toLowerCase().includes(x.toLowerCase())) { c = x; k = (k + j + 1) % VERBINDER.length; } }
+        if (c) { out.push(`${c} ${m[2]} ${m[1].toLowerCase()} ${m[3]}`); continue; }
+      }
+      out.push(s);
+    }
+    return out;
+  }
   /** Ordnung und Sauberkeit als Skala: [Wert, Chip, „Die Wohnung wirkte …“] */
   const SKALA = [['1', 'sehr ordentlich', 'sehr ordentlich und sauber'], ['2', 'aufgeräumt', 'aufgeräumt'], ['3', 'unaufgeräumt', 'unaufgeräumt'], ['4', 'verschmutzt', 'stark verschmutzt'], ['5', 'verwahrlost', 'verwahrlost']];
   const SKALA_ALT = { aufgeraeumt: '2', unaufgeraeumt: '3', verschmutzt: '4', verwahrlost: '5' };
@@ -383,7 +418,9 @@
   /** Prädikate zusammenziehen: „sprach mit zittriger Stimme“ + „sprach sehr leise“ → „sprach mit zittriger Stimme und sehr leise“. */
   function gruppen(preds) {
     const g = [];
-    for (const p of preds) { const i = p.indexOf(' '), v = i < 0 ? p : p.slice(0, i), r = i < 0 ? '' : p.slice(i + 1); const x = r && g.find(y => y.v === v && y.r.length); if (x) x.r.push(r); else g.push({ v, r: r ? [r] : [] }); }
+    // „äußerte sich erst, nachdem …“ und „äußerte mehrfach Angst …“ bleiben getrennt: Nebensatz oder „sich“ lassen sich nicht anhängen
+    const fest = r => /,|^sich\b/.test(r);
+    for (const p of preds) { const i = p.indexOf(' '), v = i < 0 ? p : p.slice(0, i), r = i < 0 ? '' : p.slice(i + 1); const x = r && !fest(r) && g.find(y => y.v === v && y.r.length && !y.r.some(fest)); if (x) x.r.push(r); else g.push({ v, r: r ? [r] : [] }); }
     return g;
   }
   const praed = x => (x.r.length ? `${x.v} ${joinUnd(x.r)}` : x.v);
@@ -400,7 +437,12 @@
   /** Verhalten der geschädigten Person als Sätze (ohne Subjekt) – je Gruppe einer, der Gesamteindruck zuletzt. */
   function verhSaetze(d) {
     const G = P(d, 'gs'), B = P(d, 'bs'), sel = verhOf(d), e = d.ein || {}, out = [];
-    for (const [, items] of VERH) { const pr = items.filter(([k]) => sel.has(k)).map(x => x[2](G, B)); if (pr.length) out.push(satzteile(pr)); }
+    for (const [gr, items] of VERH) {
+      const an = items.filter(([k]) => sel.has(k)), nom = an.filter(([k]) => VERH_NOM[k]).map(([k]) => VERH_NOM[k]);
+      const pr = an.filter(([k]) => !VERH_NOM[k]).map(x => x[2](G, B));
+      if (nom.length) out.push({ nom: nom.map(x => x[0]), pl: nom.length > 1 || nom.some(x => x[1]) });
+      if (pr.length) out.push({ lead: VERH_LEAD[gr] || '', teile: satzteile(pr) });
+    }
     const frei = ohnePunkt(e.wirkText);
     const wirk = WIRKT.filter(([k]) => arr(e.wirk).includes(k)).map(x => x[1]);
     return { saetze: out, frei, wirk };
@@ -423,9 +465,21 @@
     // Verhalten der geschädigten Person – erst, woran man es sieht, dann der Eindruck (neuer Absatz: mit Rolle, nicht „Sie“)
     zuletzt = '';
     const V = verhSaetze(d), subj = () => { const s = zuletzt === 'gs' ? G.Er : N.Nom('gs'); zuletzt = 'gs'; return s; };
-    for (const [p, z] of V.saetze) { t2.push(`${subj()} ${p}.`); if (z) t2.push(`Zudem ${z.v} ${G.er}${z.r.length ? ' ' + joinUnd(z.r) : ''}.`); }
-    if (V.frei) t2.push(/^[A-ZÄÖÜ]/.test(V.frei) ? `${V.frei}.` : `${subj()} ${V.frei}.`);
-    if (V.wirk.length) t2.push(V.saetze.length || V.frei ? `Insgesamt wirkte ${G.er} ${joinUnd(V.wirk)}.` : `${subj()} wirkte ${joinUnd(V.wirk)}.`);
+    // Der erste Satz beginnt mit der Person, die weiteren mit der Einleitung ihrer Gruppe oder einem wechselnden Verbindungswort
+    let nV = 0, ci = 0;
+    const verb = () => VERBINDER[ci++ % VERBINDER.length];
+    const satzV = (lead, p) => {
+      if (!nV++) return `${subj()} ${p}.`;
+      const i = p.indexOf(' '); zuletzt = 'gs';
+      return `${lead || verb()} ${i < 0 ? p : p.slice(0, i)} ${G.er}${i < 0 ? '' : ' ' + p.slice(i + 1)}.`;
+    };
+    for (const x of V.saetze) {
+      if (x.nom) { t2.push(nV++ ? `Äußerlich ${x.pl ? 'fielen' : 'fiel'} ${joinUnd(x.nom)} auf.` : `Bei ${N.genannt('gs') ? G.dat : G.datN} ${x.pl ? 'fielen' : 'fiel'} äußerlich ${joinUnd(x.nom)} auf.`); N.merke('gs'); zuletzt = 'gs'; continue; }
+      const [p, z] = x.teile; t2.push(satzV(x.lead, p));
+      if (z) t2.push(`${verb()} ${z.v} ${G.er}${z.r.length ? ' ' + joinUnd(z.r) : ''}.`);
+    }
+    if (V.frei) t2.push(/^[A-ZÄÖÜ]/.test(V.frei) ? `${V.frei}.` : satzV('', V.frei));
+    if (V.wirk.length) t2.push(nV ? `Insgesamt wirkte ${G.er} ${joinUnd(V.wirk)}.` : `${subj()} wirkte ${joinUnd(V.wirk)}.`);
     if (has(e.sicht)) t2.push(`Bereits beim Eintreffen war bei ${zuletzt === 'gs' ? G.ihm : G.dat} erkennbar: ${ohnePunkt(e.sicht)}.`); // alte Vorgänge
     // Verletzungen – nur, wenn sie nicht schon in einem anderen Abschnitt stehen
     const C = SCH();
@@ -471,7 +525,7 @@
     const sp = SPUREN.filter(([k]) => arr(o.spuren).includes(k)).map(x => x[2]);
     if (sp.length) t.push(`Es waren Spuren einer Auseinandersetzung erkennbar: ${joinUnd(sp)}.`);
     else if (o.keineSpuren) t.push('Spuren einer Auseinandersetzung waren nicht erkennbar.');
-    if (has(o.text)) t.push(ohnePunkt(o.text) + '.');
+    if (has(o.text)) t.push(frei(ohnePunkt(o.text) + '.'));
     return t;
   }
 
@@ -488,7 +542,7 @@
     else if (hilfe) t.push(`${zudem} Hilfsangebote von Opferschutzstellen wie z. B. dem Hilfetelefon aufgezeigt.`);
     else if (rueck) t.push(`${Erst()} erhielt Handlungsempfehlungen für den Fall, dass ${B.nom} trotz Rückkehrverbot die gemeinsame Wohnung aufsucht.`);
     if (h.includes('daten')) t.push(`${Erst()} willigte ein, dass ${poss(G, 'e')} Kontaktdaten an eine Beratungsstelle weitergegeben werden.`);
-    if (has(getPath(d, 'gsm.text'))) t.push(ohnePunkt(getPath(d, 'gsm.text')) + '.');
+    if (has(getPath(d, 'gsm.text'))) t.push(frei(ohnePunkt(getPath(d, 'gsm.text')) + '.'));
     // Strafantrag (nur, wenn er nicht schon in der Schilderung steht) und Aussagebereitschaft
     const C = SCH();
     if (C && !saWo(d) && getPath(d, 'gs.sa')) { const s = C.strafantragText(alsSch(d), 0, t.length > 0); if (s) t.push(s); }
@@ -496,7 +550,7 @@
     if (au === 'ja') t.push(`Auf Nachfrage bekundete ${wer} ${poss(G, 'e')} Aussagebereitschaft und erklärte, auch vor Gericht gegen ${B.akk} aussagen zu wollen.`);
     else if (au === 'nein') t.push(`Auf Nachfrage erklärte ${wer}, vor Gericht nicht gegen ${B.akk} aussagen zu wollen; eine Aussagebereitschaft besteht derzeit nicht.`);
     else if (au === 'offen') t.push(`Ob ${wer} vor Gericht gegen ${B.akk} aussagen wird, ließ ${G.er} auf Nachfrage offen.`);
-    return t.join(' ');
+    return fluss(t).join(' ');
   }
 
   /** 5 Maßnahmen gegenüber der beschuldigten Person (nach der Vorlage) */
@@ -541,8 +595,8 @@
       else if (m.auf === 'zbv') t.push(`${B.Er} benannte als zustellungsbevollmächtigte Person ${str(m.zbv) || '[Name, Anschrift]'}.`);
       else if (m.auf === 'keine') t.push(`${B.Er} gab gegenüber den Beamten nicht an, wo ${B.er} sich für die Zeit der Wohnungsverweisung aufhalten werde. Eine zustellungsbevollmächtigte Person wurde nicht benannt, sodass ${B.dat} mitgeteilt wurde, dass ein ausgefertigtes Exemplar der schriftlichen Bestätigung der mündlichen Polizeiverfügung ${has(m.wache) ? 'in ' + str(m.wache) : 'in [Dienststelle]'} hinterlegt wird.`);
     }
-    if (has(m.text)) t.push(ohnePunkt(m.text) + '.');
-    return t.join(' ');
+    if (has(m.text)) t.push(frei(ohnePunkt(m.text) + '.'));
+    return fluss(t).join(' ');
   }
 
   /* ======================= 6 Gefahrenprognose ======================= */
@@ -579,7 +633,8 @@
       t.push(`${bz.length ? 'Sie haben' : beide + ' haben'} ${kindAkkGem(gem)}${k ? ' ' + k : ''}. Schon wegen ${gem.length > 1 ? 'der Kinder' : a === 'Tochter' ? 'der Tochter' : a === 'Sohn' ? 'des Sohnes' : 'des Kindes'} sind weitere Begegnungen unvermeidlich.`);
     }
     if (kin && bs.length) { const k = kinderKurz(bs); t.push(`${t.length ? 'Zudem wird' : 'Es ist zu erwarten, dass'} ${B.nom} den Kontakt zu ${kindDatPoss(B, bs)}${k ? ' ' + k : ''} ${t.length ? 'suchen.' : 'suchen wird.'}`); }
-    if (f.has('trennung')) t.push(`${G.Nom} beabsichtigt, sich von ${B.dat} zu trennen. In Trennungssituationen steigt erfahrungsgemäß das Risiko weiterer Gewalt.`);
+    // gleich nach „Die Geschädigte und der Beschuldigte …“ nicht noch einmal mit „Die Geschädigte“ beginnen
+    if (f.has('trennung')) t.push(`${t.length && t[t.length - 1].startsWith(G.Nom + ' ') ? `Allerdings beabsichtigt ${G.nom}` : `${G.Nom} beabsichtigt`}, sich von ${B.dat} zu trennen. In Trennungssituationen steigt erfahrungsgemäß das Risiko weiterer Gewalt.`);
     if (f.has('eigentum')) t.push(`Persönliche Gegenstände ${B.gen} befinden sich weiterhin in der Wohnung.`);
     if (f.has('unterkunft')) t.push(`Eine andere Unterkunft konnte ${B.nom} nicht benennen.`);
     if (f.has('schluessel')) t.push(`Ein Wohnungsschlüssel ${B.gen} konnte nicht sichergestellt werden.`);
@@ -587,7 +642,7 @@
     if (f.has('rueckkehr')) t.push(`${B.Nom} kündigte an, in die Wohnung zurückzukehren.`);
     if (!t.length) return '';
     t.push(`Es ist daher davon auszugehen, dass ${B.nom} die räumliche Nähe ${zuDat(G)}${kin ? ' und ' + kindDat([...gem, ...bs]) : ''} suchen wird.`);
-    return t.join(' ');
+    return fluss(t).join(' ');
   }
   /** Gleichgelagerte Sachverhalte zu Lasten der geschädigten Person (Auskunftssysteme, Angaben) und frühere Schutzmaßnahmen. */
   function vorText(d) {
@@ -606,8 +661,8 @@
     if (f.has('frueherWv')) t.push(`Gegen ${B.akk} wurde bereits früher ein Rückkehrverbot ausgesprochen.`);
     if (f.has('verstoss')) t.push(`${f.has('frueherWv') ? B.Er : B.Nom} hat bereits früher gegen ein Rückkehrverbot oder eine gerichtliche Schutzanordnung verstoßen.`);
     if (f.has('schutzanordnung')) t.push(`Zugunsten ${G.gen} besteht bereits eine gerichtliche Schutzanordnung nach dem Gewaltschutzgesetz, die ${B.akk} nicht von der erneuten Tat abhielt.`);
-    if (has(p.vText)) t.push(ohnePunkt(p.vText) + '.');
-    return t.join(' ');
+    if (has(p.vText)) t.push(frei(ohnePunkt(p.vText) + '.'));
+    return fluss(t).join(' ');
   }
   /** Der Rückschluss „Gewalt als legitimes Mittel“ folgt aus Uneinsichtigkeit bzw. fehlendem Bezug (abwählbar). */
   const legitim = d => { const f = pf(d); return (f.has('uneinsichtig') || f.has('bezug') || f.has('legitim')) && !pgOf(d).legitimAus; };
@@ -624,8 +679,8 @@
     else if (f.has('tod')) t.push(`${B.Nom} drohte ${G.dat} mit dem Tod.`);
     if (f.has('kinderAnw') && kinderN(d)) t.push(`Die Anwesenheit der Kinder hielt ${B.akk} nicht von der Tat ab, was ${poss(B, 'e')} Skrupellosigkeit unterstreicht.`);
     if (f.has('wohnung')) { const sp = SPUREN.filter(([k]) => arr(getPath(d, 'ort.spuren')).includes(k)).map(x => x[2]); t.push(`Die Sachschäden in der Wohnung${sp.length ? ` (${joinUnd(sp)})` : ''} zeugen von einer erheblichen Aggression.`); }
-    // Verhalten nach der Tat
-    let er = false; const Wer = () => { const s = er ? B.Er : B.Nom; er = true; return s; };
+    // Verhalten nach der Tat – stand die beschuldigte Person schon im Satz davor vorn, geht es mit dem Pronomen weiter
+    let er = t.length > 0 && t[t.length - 1].startsWith(B.Nom + ' '); const Wer = () => { const s = er ? B.Er : B.Nom; er = true; return s; };
     const zeigte = [f.has('uneinsichtig') ? 'uneinsichtig' : '', f.has('aggressiv') ? 'aggressiv' : ''].filter(Boolean);
     if (zeigte.length) t.push(`${Wer()} zeigte sich gegenüber den eingesetzten Beamten ${joinUnd(zeigte)}.`);
     const tat = [f.has('herunter') ? 'spielte das Geschehen herunter' : '', f.has('schuld') ? `sah die Schuld bei ${G.dat}` : ''].filter(Boolean);
@@ -633,7 +688,7 @@
     if (f.has('bezug')) t.push(`${B.Dat} fehlen erkennbar der Bezug zum eigenen Fehlverhalten und das Einsichtsvermögen in das Unrecht ${poss(B, 'es')} Handelns.`);
     if (f.has('kontrolle')) t.push(`Nach Angaben ${G.gen} zeigt ${B.nom} ein ausgeprägtes Eifersuchts- und Kontrollverhalten.`);
     if (legitim(d)) t.push(`Vor diesem Hintergrund muss davon ausgegangen werden, dass der Einsatz von Gewalt für ${B.akk} ein legitimes Mittel darstellt, ${f.has('kontrolle') ? `um ${G.dat} aufzuzeigen, wie ${G.er} zu leben hat` : `um ${poss(B, 'e')} Interessen gegenüber ${G.dat} durchzusetzen`}.`);
-    return t.join(' ');
+    return fluss(t).join(' ');
   }
   /** Alkohol, Drogen und Geld: Einfluss zur Tatzeit, Hinweise auf ein Problem, Wirkung (Enthemmung, synthetische Drogen), Engpässe. */
   function rauschText(d) {
@@ -662,16 +717,16 @@
       const g = PG_SY.filter(([k]) => sy.has(k)).map(x => x[2]);
       if (g.length) t.push(`Synthetische Drogen ${joinUnd(g)}. Der Konsum wirkt sich daher gefährdungsverschärfend aus.`);
       else t.push('Der Konsum synthetischer Drogen wirkt sich zusätzlich gefährdungsverschärfend aus.');
-      if (has(p.syText)) t.push(ohnePunkt(p.syText) + '.');
+      if (has(p.syText)) t.push(frei(ohnePunkt(p.syText) + '.'));
     }
     if (p.geld === 'ja') {
       const gw = pa(d, 'gw'), n = [gw.has('arbeit') ? 'Arbeitslosigkeit' : '', gw.has('schulden') ? 'Schulden' : '', gw.has('miete') ? 'Miet- oder Energierückstände' : ''].filter(Boolean);
       t.push(`${gw.has('angaben') ? `Nach Angaben ${G.gen} bestehen im Haushalt` : 'Im Haushalt bestehen erkennbar'} finanzielle Engpässe${n.length ? ` (${n.join(', ')})` : ''}.`);
-      if (has(p.gText)) t.push(ohnePunkt(p.gText) + '.');
+      if (has(p.gText)) t.push(frei(ohnePunkt(p.gText) + '.'));
       const sucht = [rp.has('alk') ? 'Alkohol' : '', rp.has('btm') ? 'Betäubungsmitteln' : ''].filter(Boolean);
       t.push(sucht.length ? `Der Konsum von ${joinUnd(sucht)} belastet die knappen Mittel zusätzlich. Dies führt erfahrungsgemäß zu Verunsicherung und Reibereien zwischen den Beteiligten, die weitere Auseinandersetzungen begünstigen.` : 'Finanzielle Engpässe führen erfahrungsgemäß zu Verunsicherung und Reibereien zwischen den Beteiligten, die weitere Auseinandersetzungen begünstigen.');
     }
-    return t.join(' ');
+    return fluss(t).join(' ');
   }
   /** Lage der geschädigten Person: Unterlegenheit, Einschränkung, Belastung, Angst, Abhängigkeit. */
   function gsLageText(d) {
@@ -691,7 +746,7 @@
       t.push(gesehen ? `Die bei Eintreffen der Beamten beschriebene Angst ${G.gen} vor ${B.dat} zeigt, dass ${G.er} weitere Übergriffe befürchtet.` : `${G.Nom} zeigte gegenüber den Beamten deutliche Anzeichen von Angst vor ${B.dat}. Dies spricht dafür, dass ${G.er} weitere Übergriffe befürchtet.`);
     }
     if (f.has('abhaengig')) t.push(`${G.Nom} ist wirtschaftlich von ${B.dat} abhängig, was es ${G.ihm} erschwert, sich aus der Situation zu lösen.`);
-    return t.join(' ');
+    return fluss(t).join(' ');
   }
   /**
    * Was die Prognose trägt – in der Reihenfolge ihres Gewichts. Je Umstand: Kurzname, Nominativ für die Begründung,
@@ -823,7 +878,8 @@
         if (ueber.length && rest.length) t.push(`${wer} ${einKind ? 'wirkte' : 'wirkten'} sichtlich überfordert mit der Situation, ${einKind ? (K[0].g === 'w' ? 'sie war' : K[0].g === 'm' ? 'er war' : 'es war') : 'sie waren'} ${joinUnd(rest)}.`);
         else t.push(`${wer} ${einKind ? 'wirkte' : 'wirkten'} ${joinUnd(z)}.`);
       }
-      if (s.schlafen) t.push(`${wer} ${einKind ? 'schlief' : 'schliefen'} während des Einsatzes.`);
+      const wer2 = z.length ? (einKind ? (K[0].g === 'w' ? 'Sie' : K[0].g === 'm' ? 'Er' : 'Es') : 'Sie') : wer;
+      if (s.schlafen) t.push(`${wer2} ${einKind ? 'schlief' : 'schliefen'} während des Einsatzes.`);
       if (s.weiter === 'anregen') t.push(`Der Sachverhalt sollte an die entsprechenden Stellen weitergeleitet werden, um ihn mit ${G.dat} und besonders mit ${einKind ? 'dem Kind' : 'den Kindern'} aufzuarbeiten.`);
       else if (s.weiter === 'ja') t.push(`Das Jugendamt wurde ${has(s.weiterWie) ? ohnePunkt(s.weiterWie) : 'über den Sachverhalt informiert'}.`);
     }
@@ -832,8 +888,8 @@
     else if (s.best === 'nieder') t.push(`Der Vordruck „Benachrichtigung über die Niederlegung eines Schriftstückes“ ist für ${B.akk} gut sichtbar an der Wohnungstür hinterlassen worden.`);
     if (s.ga === 'durch') t.push(`Eine Gefährderansprache wurde bei ${B.dat} durchgeführt. Hierzu wurde das Formular „Gefährderansprache“ gefertigt, welches dem Vorgang beiliegt.`);
     else if (s.ga === 'veranl') t.push(`Die Durchführung einer Gefährderansprache bei ${B.dat} wurde veranlasst.`);
-    if (has(s.text)) t.push(ohnePunkt(s.text) + '.');
-    return t.join(' ');
+    if (has(s.text)) t.push(frei(ohnePunkt(s.text) + '.'));
+    return fluss(t).join(' ');
   }
 
   const fmtDatum = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str(iso)); return m ? `${m[3]}.${m[2]}.${m[1]}` : str(iso); };

@@ -556,7 +556,7 @@
     if (p.rtw === 'kein') {
       t.push(`Auf Nachfrage erklärte ${pr.er}, keinen Rettungswagen zu benötigen.`);
       if (p.attest) {
-        t.push(`${pr.Er} wurde auf die Möglichkeit hingewiesen, ein ärztliches Attest einzuholen und dieses nachzureichen, damit es zur Akte genommen werden kann.`);
+        t.push(`Daraufhin wurde ${pr.er} auf die Möglichkeit hingewiesen, ein ärztliches Attest einzuholen und dieses nachzureichen, damit es zur Akte genommen werden kann.`);
         if (p.attestReak === 'nach') t.push(`${pr.Er} versicherte den eingesetzten ${beamte(data)}, ein Attest nachzureichen.`);
         else if (p.attestReak === 'kein') t.push(`${pr.Er} erklärte, kein Attest einholen zu wollen.`);
         else if (p.attestReak === 'offen') t.push(`${pr.Er} ließ offen, ob ${pr.er} ein Attest einholen wird.`);
@@ -579,11 +579,11 @@
       else if (p.saForm === 'vordruck') t.push(`Zusätzlich wurde ${pr.ihm} ein Vordruck für einen schriftlichen Strafantrag ausgehändigt${frist ? ', verbunden mit dem Hinweis, diesen innerhalb der Antragsfrist von drei Monaten (§ 77b StGB) einzureichen' : ''}.`);
     } else if (p.sa === 'vorbehalt') {
       t.push(`${wer} behielt sich die Stellung eines Strafantrags vor.`);
-      if (frist) t.push(`${pr.Er} wurde darauf hingewiesen, dass ein Strafantrag innerhalb von drei Monaten ab Kenntnis von Tat und Täter gestellt werden muss (§ 77b StGB).`);
+      if (frist) t.push(`Dabei wurde ${pr.er} darauf hingewiesen, dass ein Strafantrag innerhalb von drei Monaten ab Kenntnis von Tat und Täter gestellt werden muss (§ 77b StGB).`);
       if (p.saForm === 'vordruck') t.push(`Ein Vordruck für den Strafantrag wurde ${pr.ihm} ausgehändigt.`);
     } else if (p.sa === 'nein') {
       t.push(`${wer} erklärte, keinen Strafantrag stellen zu wollen.`);
-      if (frist) t.push(`${pr.Er} wurde darauf hingewiesen, dass ${pr.er} dies innerhalb von drei Monaten ab Kenntnis von Tat und Täter noch nachholen kann (§ 77b StGB).`);
+      if (frist) t.push(`Zugleich wurde ${pr.er} darauf hingewiesen, dass ${pr.er} dies innerhalb von drei Monaten ab Kenntnis von Tat und Täter noch nachholen kann (§ 77b StGB).`);
     }
     return t.join(' ');
   }
