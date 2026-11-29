@@ -9,7 +9,13 @@
  *   Schilderungen, mit Lichtbildern) → 'ort' Anschrift (wie in „Allgemeines“) und Gebäude Schritt für Schritt → 'anw' Wer
  *   war in der Wohnung (Kinder mit „Kind von“, weitere Personen) → 'tuer' Tür und Zutritt → 'wohn' Zustand der Wohnung →
  *   'verh' Verhalten der geschädigten Person → 'sa' Strafantrag und Aussagebereitschaft → 'gs' Hinweise → 'bs1'/'bs2'
- *   Maßnahmen nach § 34a PolG NRW → 'prog' Gefahrenprognose → 'sonst' → Abschluss.
+ *   Maßnahmen nach § 34a PolG NRW → Gefahrenprognose in sechs Folien ('pgN' Nähe, 'pgV' Vorgeschichte,
+ *   'pgT' Gewaltbereitschaft, 'pgR' Alkohol/Drogen/Geld, 'pgO' Lage der geschädigten Person, 'pgE' Übersicht und
+ *   Begründung) → 'sonst' → Abschluss.
+ *
+ * Gefahrenprognose als Netz: Eingaben der Folien davor und der anderen Abschnitte (Schilderungen: Alkohol, Drogen)
+ * erscheinen an der passenden Frage als Vorschlag mit Herkunft – nie von selbst gesetzt. Was nicht zusammenpasst, sagt
+ * die Folie; die letzte zeigt, welche Eingabe welches Argument trägt, und baut daraus die Begründung nach § 34a.
  *
  * Im Vorgang: Beteiligte werden aus den anderen Abschnitten übernommen (und umgekehrt an Schilderungen, Gewahrsam usw.
  * weitergegeben); Anschrift aus „Allgemeines“, Gebäude aus der Eintreffsituation. Verletzungen und Strafantrag der
@@ -148,35 +154,49 @@
   /** Inhalt der mündlichen Anordnung (Vorlage Abschnitt 5). */
   const INHALT = [['ort', 'Örtlichkeit beschrieben'], ['zeit', 'Zeitrahmen genannt', 'dem Zeitrahmen'], ['recht', 'Rechtsgrundlage genannt', 'der Rechtsgrundlage'], ['gew', 'Ingewahrsamnahme angekündigt', 'dem Hinweis auf die Möglichkeit einer Durchsetzung durch Ingewahrsamnahme']];
   const WACHE_STD = 'der PW Rheda-WD';
-  /** Gefahrenprognose: Umstände → Sätze (Vorlage Abschnitt 6 und Hinweise im Kommentar). */
-  const PROG = [
-    ['Vorgeschichte', [
-      ['wiederholt', 'Wiederholte Gewalt (nach Angaben)', (G, B) => `Nach Angaben ${G.gen} ist es bereits in der Vergangenheit wiederholt zu Gewalt durch ${B.akk} gekommen.`],
-      ['vorerk', 'Polizeiliche Vorerkenntnisse HG', (G, B) => `Zu ${B.dat} liegen polizeiliche Vorerkenntnisse wegen häuslicher Gewalt vor.`],
-      ['verstoss', 'Frühere Verstöße (Rückkehrverbot, Schutzanordnung)', (G, B) => `${cap(B.er)} hat bereits früher gegen ein Rückkehrverbot bzw. eine gerichtliche Schutzanordnung verstoßen.`],
-      ['schutzanordnung', 'Gerichtliche Schutzanordnung besteht', () => 'Eine gerichtliche Schutzanordnung besteht bereits.']
-    ]],
-    ['Tat', [
-      ['intensitaet', 'Hohe Intensität, erhebliche Verletzungen', () => 'Die Intensität des Angriffs und das Verletzungsbild lassen auf eine erhebliche Gewaltbereitschaft schließen.'],
-      ['hals', 'Angriff gegen den Hals', (G) => `Der Angriff richtete sich gegen den Hals ${G.gen}; ein solcher Angriff kann lebensbedrohlich sein und kennzeichnet eine besondere Gefährlichkeit.`],
-      ['waffe', 'Waffe / gefährlicher Gegenstand', () => 'Bei der Tat wurde ein gefährlicher Gegenstand eingesetzt bzw. damit gedroht.'],
-      ['drohung', 'Drohung mit weiterer Gewalt', (G, B) => `${cap(B.er)} drohte ${G.dat} weitere Gewalt an.`],
-      ['kinderAnw', 'Kinder waren bei der Tat anwesend', (G, B) => `Die Anwesenheit der Kinder hielt ${B.ihn} nicht von der Tatausführung ab, was ${poss(B, 'e')} Skrupellosigkeit unterstreicht.`]
-    ]],
-    ['Person', [
-      ['legitim', 'Sieht Gewalt als legitimes Mittel', (G, B) => `${cap(poss(B, ''))} Verhalten sowie ${poss(B, 'e')} Äußerungen deuten darauf hin, dass ${B.er} Gewalt als legitimes Mittel betrachtet, ${G.dat} aufzuzeigen, wie ${G.er} zu leben hat.`],
-      ['uneinsichtig', 'Uneinsichtig, aggressiv', (G, B) => `${cap(B.er)} zeigte sich gegenüber den eingesetzten Beamten uneinsichtig und aggressiv.`],
-      ['rausch', 'Alkohol / Drogen begünstigen', () => 'Der Konsum von Alkohol bzw. anderen berauschenden Mitteln begünstigte das Tatgeschehen und erhöht die Gefahr weiterer Übergriffe.'],
-      ['kontrolle', 'Eifersucht, Kontrollverhalten', (G, B) => `Nach Angaben ${G.gen} zeigt ${B.er} ein ausgeprägtes Eifersuchts- und Kontrollverhalten.`]
-    ]],
-    ['Lage', [
-      ['naehe', 'Familie / Kinder: wird die Nähe suchen', (G, B) => `Aufgrund der familiären Strukturen${'{K}'} ist davon auszugehen, dass ${B.er} die Nähe zu ${G.dat}${'{KN}'} suchen wird.`],
-      ['trennung', 'Trennungssituation', (G) => `${cap(G.nom)} beabsichtigt, sich zu trennen; Trennungssituationen gehen erfahrungsgemäß mit einem erhöhten Risiko weiterer Gewalt einher.`],
-      ['wohnung', 'Sachschäden in der Wohnung', () => 'Die Sachschäden in der Wohnung zeugen von einer erheblichen Aggression.'],
-      ['angstGs', 'Geschädigte Person hat erkennbar Angst', (G, B) => `${cap(G.nom)} zeigte gegenüber den Beamten deutliche Anzeichen von Angst vor ${B.dat}; dies spricht dafür, dass ${G.er} weitere Übergriffe befürchtet.`]
-    ]]
+  /*
+   * Gefahrenprognose – ein Netz über alle Folien und Abschnitte: Was vorher erfasst ist (Kinder, Schlüssel, Aufenthalt,
+   * Spuren, Verhalten, Verletzungen, Alkohol aus den Schilderungen …), erscheint an der passenden Frage als Vorschlag mit
+   * Herkunft. Gesetzt wird nichts von selbst; passt eine Antwort nicht zu dem, was schon erfasst ist, sagt die Folie das.
+   * Am Ende: welche Eingabe welches Argument trägt – und daraus die Begründung nach § 34a PolG NRW.
+   *
+   * prog: { f: [Umstände], vor: 'ja'|'nein', vq: [Quellen], vh: 'einmal'|'mehrfach', vText,
+   *         rz: ['alk','drog'] zur Tatzeit, rp: ['alk','btm','keine'] Hinweise auf ein Problem, rq: [Quellen],
+   *         st: ['gras','synth'], sy: [Gründe], syText, geld: 'ja'|'nein', gw: [woran], gText,
+   *         gew: Gewaltbereitschaft in eigenen Worten, ug: [woran unterlegen], eh: [im Hinblick auf], ehText,
+   *         text, schluss: false = ohne Schlusssatz, sub: false = ohne Begründung, legitimAus: ohne Rückschluss }
+   */
+  /** Warum sie sich wieder begegnen werden (Labels: Text oder (G, B) => Text). */
+  const PG_NAEHE = [
+    ['ehe', 'Verheiratet'], ['paar', 'In einer Beziehung'], ['haushalt', 'Gemeinsamer Hausstand'], ['kinder', 'Kinder'],
+    ['trennung', (G) => `${G.Nom} will sich trennen`], ['eigentum', (G, B) => `Sachen ${B.gen} noch in der Wohnung`],
+    ['unterkunft', 'Keine andere Unterkunft'], ['schluessel', 'Schlüssel nicht sichergestellt'],
+    ['umfeld', 'Gemeinsames Umfeld (Familie, Arbeit, Nachbarschaft)'], ['rueckkehr', 'Hat angekündigt zurückzukommen']
   ];
-  const PROG_ALL = PROG.flatMap(([, items]) => items);
+  const PG_NAEHE_K = PG_NAEHE.map(x => x[0]);
+  const PG_VOR = [['zunahme', 'Zuletzt häufiger und heftiger'], ['frueherWv', 'Früher schon ein Rückkehrverbot'], ['verstoss', 'Früher gegen Rückkehrverbot oder Schutzanordnung verstoßen'], ['schutzanordnung', 'Gerichtliche Schutzanordnung besteht']];
+  const PG_TAT = [['intensitaet', 'Hohe Intensität, erhebliche Verletzungen'], ['hals', 'Angriff gegen den Hals (Würgen)'], ['waffe', 'Gefährlichen Gegenstand eingesetzt'], ['drohung', 'Weitere Gewalt angedroht'], ['tod', 'Mit dem Tod gedroht'], ['kinderAnw', 'Kinder waren bei der Tat anwesend'], ['wohnung', 'Sachschäden in der Wohnung']];
+  const PG_PERS = [['uneinsichtig', 'Uneinsichtig'], ['bezug', 'Fehlender Bezug, kein Einsichtsvermögen'], ['aggressiv', 'Aggressiv gegenüber den Beamten'], ['herunter', 'Spielt die Tat herunter'], ['schuld', (G) => `Gibt ${G.dat} die Schuld`], ['kontrolle', 'Eifersucht, Kontrollverhalten']];
+  const PG_OPF = [['unterlegen', 'Körperlich unterlegen'], ['einschraenk', 'Fühlt sich maßgeblich eingeschränkt'], ['psych', 'Psychisch belastet (eigene Angaben)'], ['angstGs', 'Hat erkennbar Angst'], ['abhaengig', 'Wirtschaftlich abhängig']];
+  /** Woran die körperliche Unterlegenheit liegt: [Schlüssel, Chip, Satzbaustein „ist …“ (G, B)] – 'kampf' wird ein eigener Satz. */
+  const PG_UG = [['groesse', 'Deutlich kleiner und leichter', (G, B) => `ist deutlich kleiner und leichter als ${B.nom}`], ['schwanger', 'Schwanger', () => 'ist schwanger'], ['alter', 'Altersbedingt eingeschränkt', () => 'ist altersbedingt körperlich eingeschränkt'], ['krank', 'Erkrankung oder Behinderung', () => 'ist durch eine Erkrankung oder Behinderung körperlich eingeschränkt'], ['kampf', (G, B) => `${cap(B.nom)} betreibt Kampfsport`, null]];
+  /** „… schränken die Geschädigte nach eigenen Angaben im Hinblick auf … maßgeblich ein“ */
+  const PG_EH = [['leben', 'Lebensgestaltung', G => `${poss(G, 'e')} Lebensgestaltung`], ['bewegung', 'Bewegungsfreiheit', G => `${poss(G, 'e')} Bewegungsfreiheit`], ['kontakte', 'Soziale Kontakte', G => `${poss(G, 'e')} sozialen Kontakte`], ['alltag', 'Alltag', G => `${poss(G, 'en')} Alltag`], ['kinder', 'Betreuung der Kinder', () => 'die Betreuung der Kinder'], ['beruf', 'Beruf', G => `${poss(G, 'e')} berufliche Tätigkeit`], ['geld', 'Finanzen', G => `${poss(G, 'e')} finanzielle Selbstständigkeit`]];
+  const PG_RZ = [['alk', 'Alkoholisiert'], ['drog', 'Unter Drogeneinfluss']];
+  const PG_RP = [['alk', 'Alkohol'], ['btm', 'Andere Betäubungsmittel'], ['keine', 'Keine Hinweise']];
+  const PG_RQ = [['angaben', (G) => `Angaben ${G.gen}`], ['eigene', (G, B) => `Eigene Angaben ${B.gen}`], ['wohnung', 'Feststellungen in der Wohnung'], ['poliz', 'Polizeiliche Erkenntnisse']];
+  const PG_ST = [['gras', 'Cannabis (Gras)'], ['synth', 'Synthetische Drogen']];
+  /** Warum synthetische Drogen die Gefahr verschärfen: [Schlüssel, Chip, „Synthetische Drogen …“] */
+  const PG_SY = [['aggr', 'Mehr Aggression, Reizbarkeit', 'steigern die Reizbarkeit und die Aggressionsbereitschaft erheblich'], ['impuls', 'Impulsiv, unberechenbar', 'führen zu impulsivem, unberechenbarem Verhalten'], ['wahn', 'Misstrauen, Wahnvorstellungen', 'können Misstrauen bis hin zu wahnhaftem Erleben auslösen'], ['hemm', 'Hemmschwelle sinkt', 'setzen die Hemmschwelle und das Schmerzempfinden herab'], ['schlaf', 'Tagelang ohne Schlaf', 'gehen häufig mit tagelangem Schlafentzug einher, der die Reizbarkeit zusätzlich steigert'], ['entzug', 'Entzug, Beschaffungsdruck', 'lösen nach dem Abklingen Gereiztheit, Erschöpfung und Beschaffungsdruck aus']];
+  const PG_GW = [['angaben', (G) => `Angaben ${G.gen}`], ['arbeit', 'Arbeitslosigkeit'], ['schulden', 'Schulden'], ['miete', 'Miet- oder Energierückstände']];
+  /** Drogenvortest der Schilderungen: Stoffe, die für „synthetische Drogen“ sprechen, und ihre Namen im Text. */
+  const SYNTH = ['amp', 'met', 'mdma', 'ket'];
+  const STOFF_N = { thc: 'THC', coc: 'Kokain', amp: 'Amphetamin', met: 'Methamphetamin', mdma: 'MDMA', opi: 'Opiate', bzo: 'Benzodiazepine', mtd: 'Methadon', bup: 'Buprenorphin', ket: 'Ketamin' };
+  /** Verhalten bei Eintreffen, das Angst vor der beschuldigten Person zeigt (Folie „Verhalten“). */
+  const ANGST_VERH = ['angst', 'zumBs', 'abstand', 'rueck', 'nichtBeisein', 'erstNach', 'zurTuer', 'schreck', 'zuck'];
+  /** Alte Vorgänge: Umstände der früheren Liste, die jetzt eigene Fragen haben. */
+  const PG_ALT = ['wiederholt', 'vorerk', 'naehe', 'rausch', 'legitim'];
+  const PG_FOLIEN = ['pgN', 'pgV', 'pgT', 'pgR', 'pgO', 'pgE'];
   const SONST_KIND = [['ueberfordert', 'sichtlich überfordert mit der Situation'], ['eingeschuechtert', 'eingeschüchtert'], ['veraengstigt', 'verängstigt'], ['nervoes', 'nervös'], ['ruhig', 'ruhig']];
   const ABSCHNITTE = [['ein', 'Eintreffsituation', '2'], ['gs', 'Maßnahmen gegenüber der geschädigten Person', '4'], ['bs', 'Maßnahmen gegenüber der beschuldigten Person', '5'], ['prog', 'Gefahrenprognose', '6'], ['sonst', 'Maßnahmen/Sonstiges', '7']];
 
@@ -525,20 +545,270 @@
     return t.join(' ');
   }
 
-  /** 6 Gefahrenprognose */
-  function prognoseText(d) {
-    const G = P(d, 'gs'), B = P(d, 'bs'), pr = d.prog || {}, sel = arr(pr.f), t = [];
-    const K = kinderOf(d), kn = K.length > 0, gemeinsam = K.some(k => vonKey(k) === 'beide');
-    for (const k of sel) {
-      const item = PROG_ALL.find(x => x[0] === k); if (!item) continue;
-      if (k === 'kinderAnw' && !kn) continue;
-      let s = item[2](G, B);
-      s = s.replace('{K}', kn ? (gemeinsam ? ' und der gemeinsamen Kinder' : ' und der Kinder im Haushalt') : '').replace('{KN}', kn ? ' und den Kindern' : '');
-      t.push(s);
+  /* ======================= 6 Gefahrenprognose ======================= */
+  const pgOf = d => (d && d.prog && typeof d.prog === 'object' ? d.prog : {});
+  const pf = d => new Set(arr(pgOf(d).f));
+  const pa = (d, k) => new Set(arr(pgOf(d)[k]));
+  const zuDat = X => (X.dat.startsWith('der ') ? 'zur ' : 'zum ') + X.dat.slice(4); // „zur Geschädigten“, „zum Geschädigten“
+  const aatText = v => { const s = str(v), n = Number(s.replace(',', '.')); return s && Number.isFinite(n) ? n.toFixed(2).replace('.', ',') : s; };
+  /** Was die Schilderungen zur beschuldigten Person wissen (Alkohol, Drogen, Werte) – über den Vorgang übernommen. */
+  const exEin = d => { const x = getPath(d, 'ext.ein'); return x && typeof x === 'object' ? { alk: !!x.alk, drog: !!x.drog, aat: str(x.aat), stoffe: arr(x.stoffe), aus: str(x.aus) || 'Schilderungen' } : null; };
+  /** Kinder, über die die beschuldigte Person die Nähe suchen wird: gemeinsame und eigene. */
+  const kinderNaehe = d => { const K = kinderOf(d); return { gem: K.filter(k => vonKey(k) === 'beide'), bs: K.filter(k => vonKey(k) === 'bs') }; };
+  const kindArt = L => { const g = L.map(k => k.g), pl = L.length > 1; return g.every(x => x === 'w') ? (pl ? 'Töchter' : 'Tochter') : g.every(x => x === 'm') ? (pl ? 'Söhne' : 'Sohn') : (pl ? 'Kinder' : 'Kind'); };
+  const kindAkkGem = L => { const a = kindArt(L); return L.length > 1 ? `die gemeinsamen ${a}` : a === 'Sohn' ? 'den gemeinsamen Sohn' : a === 'Tochter' ? 'die gemeinsame Tochter' : 'das gemeinsame Kind'; };
+  const kindDatPoss = (X, L) => { const a = kindArt(L); if (L.length > 1) return `${poss(X, 'en')} ${{ Kinder: 'Kindern', Söhne: 'Söhnen', Töchter: 'Töchtern' }[a]}`; return a === 'Tochter' ? `${poss(X, 'er')} Tochter` : `${poss(X, 'em')} ${a}`; };
+  /** Mit Artikel: „den Kindern“, „der Tochter“ (Dativ) bzw. „die Kinder“, „den Sohn“ (Akkusativ). */
+  const kindDat = L => { const a = kindArt(L); return L.length > 1 ? `den ${{ Kinder: 'Kindern', Söhne: 'Söhnen', Töchter: 'Töchtern' }[a]}` : a === 'Tochter' ? 'der Tochter' : `dem ${a}`; };
+  const kindAkk = L => { const a = kindArt(L); return L.length > 1 ? `die ${a}` : a === 'Tochter' ? 'die Tochter' : a === 'Sohn' ? 'den Sohn' : 'das Kind'; };
+  /** „Lena (7 Jahre) und Tim (4 Jahre)“ – ohne Vornamen „im Alter von 7 und 4 Jahren“. */
+  function kinderKurz(L) {
+    if (L.every(k => has(k.vorname))) return joinUnd(L.map(k => { const a = alterText(k.alter); return a ? `${str(k.vorname)} (${a})` : str(k.vorname); }));
+    const al = L.map(k => alterText(k.alter));
+    if (al.every(a => /Jahre?$/.test(a))) return `im Alter von ${joinUnd(al.map(a => a.replace(/ Jahre?$/, '')))} ${L.length > 1 || al[0] !== '1 Jahr' ? 'Jahren' : 'Jahr'}`;
+    return '';
+  }
+  /** Räumliche Nähe: warum die beschuldigte Person die Nähe zur geschädigten Person suchen wird. */
+  function naeheText(d) {
+    const G = P(d, 'gs'), B = P(d, 'bs'), f = pf(d), t = [], { gem, bs } = kinderNaehe(d), beide = `${G.Nom} und ${B.nom}`;
+    const bz = [f.has('ehe') ? 'sind miteinander verheiratet' : f.has('paar') ? 'führen eine Beziehung' : '', f.has('haushalt') ? 'leben in einem gemeinsamen Hausstand' : ''].filter(Boolean);
+    if (bz.length) t.push(`${beide} ${joinUnd(bz)}.`);
+    const kin = f.has('kinder') && (gem.length > 0 || bs.length > 0);
+    if (kin && gem.length) {
+      const k = kinderKurz(gem), a = kindArt(gem);
+      t.push(`${bz.length ? 'Sie haben' : beide + ' haben'} ${kindAkkGem(gem)}${k ? ' ' + k : ''}. Schon wegen ${gem.length > 1 ? 'der Kinder' : a === 'Tochter' ? 'der Tochter' : a === 'Sohn' ? 'des Sohnes' : 'des Kindes'} sind weitere Begegnungen unvermeidlich.`);
     }
-    if (has(pr.text)) t.push(ohnePunkt(pr.text) + '.');
-    if (pr.schluss !== false && (t.length || sel.length)) t.push(`Es ist davon auszugehen, dass es zu weiteren gleichgelagerten Delikten, ausgehend von ${B.dat}, kommen wird, sollten keine gerichtlichen Verfügungen von ${G.dat} erwirkt werden.`);
+    if (kin && bs.length) { const k = kinderKurz(bs); t.push(`${t.length ? 'Zudem wird' : 'Es ist zu erwarten, dass'} ${B.nom} den Kontakt zu ${kindDatPoss(B, bs)}${k ? ' ' + k : ''} ${t.length ? 'suchen.' : 'suchen wird.'}`); }
+    if (f.has('trennung')) t.push(`${G.Nom} beabsichtigt, sich von ${B.dat} zu trennen. In Trennungssituationen steigt erfahrungsgemäß das Risiko weiterer Gewalt.`);
+    if (f.has('eigentum')) t.push(`Persönliche Gegenstände ${B.gen} befinden sich weiterhin in der Wohnung.`);
+    if (f.has('unterkunft')) t.push(`Eine andere Unterkunft konnte ${B.nom} nicht benennen.`);
+    if (f.has('schluessel')) t.push(`Ein Wohnungsschlüssel ${B.gen} konnte nicht sichergestellt werden.`);
+    if (f.has('umfeld')) t.push(`${bz.length || kin ? 'Beide bewegen' : beide + ' bewegen'} sich zudem im selben familiären und sozialen Umfeld.`);
+    if (f.has('rueckkehr')) t.push(`${B.Nom} kündigte an, in die Wohnung zurückzukehren.`);
+    if (!t.length) return '';
+    t.push(`Es ist daher davon auszugehen, dass ${B.nom} die räumliche Nähe ${zuDat(G)}${kin ? ' und ' + kindDat([...gem, ...bs]) : ''} suchen wird.`);
     return t.join(' ');
+  }
+  /** Gleichgelagerte Sachverhalte zu Lasten der geschädigten Person (Auskunftssysteme, Angaben) und frühere Schutzmaßnahmen. */
+  function vorText(d) {
+    const G = P(d, 'gs'), B = P(d, 'bs'), p = pgOf(d), f = pf(d), q = pa(d, 'vq'), t = [];
+    if (p.vor === 'ja') {
+      const quelle = q.has('poliz') && q.has('angaben') ? `Ausweislich der polizeilichen Auskunftssysteme und nach Angaben ${G.gen}` : q.has('poliz') ? 'Ausweislich der polizeilichen Auskunftssysteme' : q.has('angaben') ? `Nach Angaben ${G.gen}` : '';
+      const wie = p.vh === 'einmal' ? 'einmal zu einem gleichgelagerten Sachverhalt' : p.vh === 'mehrfach' ? 'wiederholt zu gleichgelagerten Sachverhalten' : 'zu gleichgelagerten Sachverhalten';
+      const lasten = q.has('angaben') ? `zu ${poss(G, 'en')} Lasten` : `zu Lasten ${G.gen}`;
+      t.push(`${quelle ? quelle + ' kam es bereits' : 'Bereits in der Vergangenheit kam es'} ${wie} ${lasten}, ausgehend von ${B.dat}.`);
+      if (f.has('zunahme')) t.push(`Die Übergriffe haben ${q.has('angaben') ? '' : `nach Angaben ${G.gen} `}zuletzt an Häufigkeit und Intensität zugenommen.`);
+    } else if (p.vor === 'nein') {
+      if (q.has('poliz') && !q.has('angaben')) t.push(`Den polizeilichen Auskunftssystemen sind bislang keine gleichgelagerten Sachverhalte zu Lasten ${G.gen} zu entnehmen.`);
+      else if (q.has('angaben') && !q.has('poliz')) t.push(`Nach Angaben ${G.gen} kam es bislang nicht zu gleichgelagerten Sachverhalten.`);
+      else t.push(`Gleichgelagerte Sachverhalte zu Lasten ${G.gen} sind bislang weder aus den polizeilichen Auskunftssystemen noch aus ${poss(G, 'en')} eigenen Angaben bekannt.`);
+    }
+    if (f.has('frueherWv')) t.push(`Gegen ${B.akk} wurde bereits früher ein Rückkehrverbot ausgesprochen.`);
+    if (f.has('verstoss')) t.push(`${f.has('frueherWv') ? B.Er : B.Nom} hat bereits früher gegen ein Rückkehrverbot oder eine gerichtliche Schutzanordnung verstoßen.`);
+    if (f.has('schutzanordnung')) t.push(`Zugunsten ${G.gen} besteht bereits eine gerichtliche Schutzanordnung nach dem Gewaltschutzgesetz, die ${B.akk} nicht von der erneuten Tat abhielt.`);
+    if (has(p.vText)) t.push(ohnePunkt(p.vText) + '.');
+    return t.join(' ');
+  }
+  /** Der Rückschluss „Gewalt als legitimes Mittel“ folgt aus Uneinsichtigkeit bzw. fehlendem Bezug (abwählbar). */
+  const legitim = d => { const f = pf(d); return (f.has('uneinsichtig') || f.has('bezug') || f.has('legitim')) && !pgOf(d).legitimAus; };
+  /** Gewaltbereitschaft: eigene Worte für diesen Einsatz, Merkmale der Tat und das Verhalten danach. */
+  function gewaltText(d) {
+    const G = P(d, 'gs'), B = P(d, 'bs'), p = pgOf(d), f = pf(d), t = [];
+    const frei = ohnePunkt(p.gew);
+    if (frei) t.push(`Die Gewaltbereitschaft ${B.gen} zeigte sich im vorliegenden Fall deutlich: ${cap(frei)}.`);
+    if (f.has('intensitaet')) t.push('Die Intensität des Angriffs und das Verletzungsbild lassen auf eine erhebliche Gewaltbereitschaft schließen.');
+    if (f.has('hals')) t.push(`Der Angriff richtete sich gegen den Hals ${G.gen}. Ein solcher Angriff kann lebensbedrohlich sein und kennzeichnet eine besondere Gefährlichkeit.`);
+    if (f.has('waffe')) t.push(`Bei der Tat setzte ${B.nom} einen gefährlichen Gegenstand ein.`);
+    if (f.has('drohung') && f.has('tod')) t.push(`${B.Nom} kündigte ${G.dat} weitere Gewalt an und drohte sogar mit dem Tod.`);
+    else if (f.has('drohung')) t.push(`${B.Nom} drohte ${G.dat} weitere Gewalt an.`);
+    else if (f.has('tod')) t.push(`${B.Nom} drohte ${G.dat} mit dem Tod.`);
+    if (f.has('kinderAnw') && kinderN(d)) t.push(`Die Anwesenheit der Kinder hielt ${B.akk} nicht von der Tat ab, was ${poss(B, 'e')} Skrupellosigkeit unterstreicht.`);
+    if (f.has('wohnung')) { const sp = SPUREN.filter(([k]) => arr(getPath(d, 'ort.spuren')).includes(k)).map(x => x[2]); t.push(`Die Sachschäden in der Wohnung${sp.length ? ` (${joinUnd(sp)})` : ''} zeugen von einer erheblichen Aggression.`); }
+    // Verhalten nach der Tat
+    let er = false; const Wer = () => { const s = er ? B.Er : B.Nom; er = true; return s; };
+    const zeigte = [f.has('uneinsichtig') ? 'uneinsichtig' : '', f.has('aggressiv') ? 'aggressiv' : ''].filter(Boolean);
+    if (zeigte.length) t.push(`${Wer()} zeigte sich gegenüber den eingesetzten Beamten ${joinUnd(zeigte)}.`);
+    const tat = [f.has('herunter') ? 'spielte das Geschehen herunter' : '', f.has('schuld') ? `sah die Schuld bei ${G.dat}` : ''].filter(Boolean);
+    if (tat.length) t.push(`${Wer()} ${joinUnd(tat)}.`);
+    if (f.has('bezug')) t.push(`${B.Dat} fehlen erkennbar der Bezug zum eigenen Fehlverhalten und das Einsichtsvermögen in das Unrecht ${poss(B, 'es')} Handelns.`);
+    if (f.has('kontrolle')) t.push(`Nach Angaben ${G.gen} zeigt ${B.nom} ein ausgeprägtes Eifersuchts- und Kontrollverhalten.`);
+    if (legitim(d)) t.push(`Vor diesem Hintergrund muss davon ausgegangen werden, dass der Einsatz von Gewalt für ${B.akk} ein legitimes Mittel darstellt, ${f.has('kontrolle') ? `um ${G.dat} aufzuzeigen, wie ${G.er} zu leben hat` : `um ${poss(B, 'e')} Interessen gegenüber ${G.dat} durchzusetzen`}.`);
+    return t.join(' ');
+  }
+  /** Alkohol, Drogen und Geld: Einfluss zur Tatzeit, Hinweise auf ein Problem, Wirkung (Enthemmung, synthetische Drogen), Engpässe. */
+  function rauschText(d) {
+    const G = P(d, 'gs'), B = P(d, 'bs'), p = pgOf(d), rz = pa(d, 'rz'), rp = pa(d, 'rp'), st = pa(d, 'st'), sy = pa(d, 'sy'), ex = exEin(d), t = [];
+    const drogen = rz.has('drog') || rp.has('btm');
+    if (rz.size) {
+      const dw = st.has('synth') && !st.has('gras') ? 'synthetischen Drogen' : st.has('gras') && !st.has('synth') ? 'Cannabis' : 'Betäubungsmitteln';
+      const was = [rz.has('alk') ? `Alkohol${ex && ex.alk && ex.aat ? ` (Atemalkoholwert ${aatText(ex.aat)} mg/l)` : ''}` : '', rz.has('drog') ? dw : ''].filter(Boolean);
+      t.push(`${B.Nom} stand zur Tatzeit unter dem Einfluss von ${joinUnd(was)}.`);
+      if (rz.has('drog') && ex && ex.drog && ex.stoffe.length) t.push(`Ein Drogenvortest verlief positiv auf ${joinUnd(ex.stoffe.map(s => STOFF_N[s] || s))}.`);
+    }
+    const items = [];
+    if (rp.has('alk')) items.push('einen problematischen Alkoholkonsum');
+    if (rp.has('btm')) { if (st.has('gras')) items.push('einen regelmäßigen Cannabiskonsum'); if (st.has('synth')) items.push('den Konsum synthetischer Drogen'); if (!st.has('gras') && !st.has('synth')) items.push('den Konsum von Betäubungsmitteln'); }
+    if (items.length) {
+      const rq = pa(d, 'rq'), Q = [rq.has('angaben') ? `den Angaben ${G.gen}` : '', rq.has('eigene') ? `${poss(B, 'en')} eigenen Angaben` : '', rq.has('wohnung') ? 'den Feststellungen in der Wohnung' : '', rq.has('poliz') ? 'polizeilichen Erkenntnissen' : ''].filter(Boolean);
+      const nach = Q.length === 1 && rq.has('angaben') ? `Nach Angaben ${G.gen}` : Q.length === 1 && rq.has('eigene') ? `Nach eigenen Angaben ${B.gen}` : `Nach ${joinUnd(Q)}`;
+      t.push(`${Q.length ? `${nach} bestehen bei ${Q.length === 1 && rq.has('eigene') ? B.ihm : B.dat}` : `Bei ${B.dat} bestehen${rz.size ? ' zudem' : ''}`} Hinweise auf ${joinUnd(items)}.`);
+    }
+    if (rz.has('alk') || rp.has('alk')) {
+      t.push('Alkohol wirkt enthemmend, senkt die Hemmschwelle zur Gewaltanwendung und mindert die Fähigkeit, das eigene Verhalten zu steuern.');
+      t.push(rp.has('alk') ? `Angesichts der Hinweise auf einen problematischen Alkoholkonsum ist damit zu rechnen, dass ${B.nom} auch künftig alkoholisiert und damit enthemmt auf ${G.akk} trifft.` : 'Unter Alkoholeinfluss ist daher mit einer erneuten Eskalation zu rechnen.');
+    }
+    if (drogen && st.has('gras')) t.push('Bei regelmäßigem Cannabiskonsum gehen Konsumpausen erfahrungsgemäß mit Gereiztheit und innerer Unruhe einher.');
+    if (drogen && st.has('synth')) {
+      const g = PG_SY.filter(([k]) => sy.has(k)).map(x => x[2]);
+      if (g.length) t.push(`Synthetische Drogen ${joinUnd(g)}. Der Konsum wirkt sich daher gefährdungsverschärfend aus.`);
+      else t.push('Der Konsum synthetischer Drogen wirkt sich zusätzlich gefährdungsverschärfend aus.');
+      if (has(p.syText)) t.push(ohnePunkt(p.syText) + '.');
+    }
+    if (p.geld === 'ja') {
+      const gw = pa(d, 'gw'), n = [gw.has('arbeit') ? 'Arbeitslosigkeit' : '', gw.has('schulden') ? 'Schulden' : '', gw.has('miete') ? 'Miet- oder Energierückstände' : ''].filter(Boolean);
+      t.push(`${gw.has('angaben') ? `Nach Angaben ${G.gen} bestehen im Haushalt` : 'Im Haushalt bestehen erkennbar'} finanzielle Engpässe${n.length ? ` (${n.join(', ')})` : ''}.`);
+      if (has(p.gText)) t.push(ohnePunkt(p.gText) + '.');
+      const sucht = [rp.has('alk') ? 'Alkohol' : '', rp.has('btm') ? 'Betäubungsmitteln' : ''].filter(Boolean);
+      t.push(sucht.length ? `Der Konsum von ${joinUnd(sucht)} belastet die knappen Mittel zusätzlich. Dies führt erfahrungsgemäß zu Verunsicherung und Reibereien zwischen den Beteiligten, die weitere Auseinandersetzungen begünstigen.` : 'Finanzielle Engpässe führen erfahrungsgemäß zu Verunsicherung und Reibereien zwischen den Beteiligten, die weitere Auseinandersetzungen begünstigen.');
+    }
+    return t.join(' ');
+  }
+  /** Lage der geschädigten Person: Unterlegenheit, Einschränkung, Belastung, Angst, Abhängigkeit. */
+  function gsLageText(d) {
+    const G = P(d, 'gs'), B = P(d, 'bs'), p = pgOf(d), f = pf(d), t = [];
+    if (f.has('unterlegen')) {
+      const ug = pa(d, 'ug'), pr = PG_UG.filter(([k, , fn]) => fn && ug.has(k)).map(x => x[2](G, B));
+      const wod = 'wodurch eine besondere Empfindlichkeit gegenüber Angriffssituationen und eine eingeschränkte Fähigkeit, sich gegen Angriffe zu verteidigen, angenommen wird';
+      t.push(pr.length ? `${G.Nom} ${zusammen(pr)}. ${G.Er} ist ${B.dat} damit körperlich deutlich unterlegen, ${wod}.` : `${G.Nom} ist ${B.dat} körperlich deutlich unterlegen, ${wod}.`);
+      if (ug.has('kampf')) t.push(`Hinzu kommt, dass ${B.nom} Kampfsport betreibt.`);
+    }
+    const eh = PG_EH.filter(([k]) => pa(d, 'eh').has(k)).map(x => x[2](G)); if (has(p.ehText)) eh.push(ohnePunkt(p.ehText));
+    const hin = eh.length ? joinUnd(eh) : `${poss(G, 'e')} Lebensgestaltung`;
+    if (f.has('einschraenk')) t.push(`Die Handlungen ${B.gen} schränken ${G.akk} nach eigenen Angaben im Hinblick auf ${hin} maßgeblich ein${f.has('psych') ? ' und führen zu einer psychischen Belastungssituation' : ''}.`);
+    else if (f.has('psych')) t.push(`Die Handlungen ${B.gen} führen nach eigenen Angaben ${G.gen} zu einer psychischen Belastungssituation.`);
+    if (f.has('angstGs')) {
+      const gesehen = ANGST_VERH.some(k => verhOf(d).has(k)) || arr(getPath(d, 'ein.wirk')).some(k => k === 'veraengstigt' || k === 'eingeschuechtert');
+      t.push(gesehen ? `Die bei Eintreffen der Beamten beschriebene Angst ${G.gen} vor ${B.dat} zeigt, dass ${G.er} weitere Übergriffe befürchtet.` : `${G.Nom} zeigte gegenüber den Beamten deutliche Anzeichen von Angst vor ${B.dat}. Dies spricht dafür, dass ${G.er} weitere Übergriffe befürchtet.`);
+    }
+    if (f.has('abhaengig')) t.push(`${G.Nom} ist wirtschaftlich von ${B.dat} abhängig, was es ${G.ihm} erschwert, sich aus der Situation zu lösen.`);
+    return t.join(' ');
+  }
+  /**
+   * Was die Prognose trägt – in der Reihenfolge ihres Gewichts. Je Umstand: Kurzname, Nominativ für die Begründung,
+   * Folie und die Eingaben, aus denen er stammt (für die Übersicht „Woraus die Begründung entsteht“).
+   */
+  function faktoren(d) {
+    const G = P(d, 'gs'), B = P(d, 'bs'), p = pgOf(d), f = pf(d), rz = pa(d, 'rz'), rp = pa(d, 'rp'), st = pa(d, 'st'), out = [];
+    const L = (list, keys) => list.filter(([k]) => keys.has(k)).map(([, l]) => (typeof l === 'function' ? l(G, B) : l));
+    // keys: die Antworten (Pfad|Wert), die den Umstand tragen – daran hängen in der Übersicht die Herkünfte aus den Folien davor
+    const add = (k, l, nom, fo, wo, tat, keys = []) => out.push({ k, l, nom, f: fo, wo: wo.filter(Boolean), tat: !!tat, keys: keys.filter(Boolean) });
+    if (f.has('hals')) add('hals', 'Angriff gegen den Hals', 'der potenziell lebensgefährliche Angriff gegen den Hals', 'pgT', ['Angriff gegen den Hals'], true, ['prog.f|hals']);
+    if (p.vor === 'ja') add('vor', 'Gleichgelagerte Sachverhalte', 'die bereits bekannten gleichgelagerten Sachverhalte', 'pgV', [...L([['poliz', 'Auskunftssysteme'], ['angaben', `Angaben ${G.gen}`]], pa(d, 'vq')), p.vh === 'mehrfach' ? 'mehrfach' : p.vh === 'einmal' ? 'einmal' : '', f.has('zunahme') ? 'zunehmend' : '']);
+    const tat = PG_TAT.filter(([k]) => k !== 'hals' && f.has(k) && (k !== 'kinderAnw' || kinderN(d)));
+    if (tat.length || has(p.gew)) add('tat', 'Gewaltbereitschaft', 'die im vorliegenden Fall gezeigte Gewaltbereitschaft', 'pgT', [has(p.gew) ? 'eigene Worte' : '', ...tat.map(x => x[1])], true, tat.map(x => 'prog.f|' + x[0]));
+    if (f.has('verstoss') || f.has('schutzanordnung')) add('schutz', 'Frühere Schutzmaßnahmen missachtet', 'die Missachtung früherer Schutzmaßnahmen', 'pgV', L(PG_VOR, new Set(['verstoss', 'schutzanordnung'].filter(k => f.has(k)))));
+    if (legitim(d)) add('einsicht', 'Fehlende Einsicht', `die fehlende Einsicht ${B.gen}`, 'pgT', L(PG_PERS, new Set(['uneinsichtig', 'bezug'].filter(k => f.has(k)))), false, ['uneinsichtig', 'bezug'].filter(k => f.has(k)).map(k => 'prog.f|' + k));
+    if (f.has('kontrolle')) add('kontrolle', 'Kontrollverhalten', 'das ausgeprägte Kontrollverhalten', 'pgT', ['Eifersucht, Kontrollverhalten']);
+    if (rz.has('alk') || rp.has('alk')) add('alk', 'Alkohol', 'die enthemmende Wirkung des Alkohols', 'pgR', [rz.has('alk') ? 'zur Tatzeit' : '', rp.has('alk') ? 'Hinweise auf ein Problem' : ''], false, [rz.has('alk') && 'prog.rz|alk', rp.has('alk') && 'prog.rp|alk']);
+    if (rz.has('drog') || rp.has('btm')) add('btm', 'Drogen', st.has('synth') ? 'der Konsum synthetischer Drogen' : 'der Konsum von Betäubungsmitteln', 'pgR', [rz.has('drog') ? 'zur Tatzeit' : '', rp.has('btm') ? 'Hinweise auf ein Problem' : '', ...L(PG_ST, st)], false, [rz.has('drog') && 'prog.rz|drog', rp.has('btm') && 'prog.rp|btm', ...[...st].map(k => 'prog.st|' + k)]);
+    if (p.geld === 'ja') add('geld', 'Finanzielle Engpässe', 'die angespannte finanzielle Lage', 'pgR', L(PG_GW, pa(d, 'gw')));
+    if (f.has('unterlegen')) add('unterlegen', 'Körperliche Unterlegenheit', `die körperliche Unterlegenheit ${G.gen}`, 'pgO', L(PG_UG, pa(d, 'ug')));
+    if (f.has('angstGs')) add('angst', `Angst ${G.gen}`, `die erkennbare Angst ${G.gen}`, 'pgO', ['erkennbar'], false, ['prog.f|angstGs']);
+    if (f.has('einschraenk') || f.has('psych')) add('belast', 'Belastungssituation', `die Belastungssituation ${G.gen}`, 'pgO', L(PG_OPF, new Set(['einschraenk', 'psych'].filter(k => f.has(k)))));
+    const n = PG_NAEHE_K.filter(k => k !== 'trennung' && f.has(k));
+    if (naeheText(d) && n.length) add('naehe', 'Räumliche Nähe', 'die zu erwartende räumliche Nähe der Beteiligten', 'pgN', L(PG_NAEHE, new Set(n)), false, n.map(k => 'prog.f|' + k));
+    if (f.has('trennung')) add('trennung', 'Trennungssituation', 'die Trennungssituation', 'pgN', ['Trennung beabsichtigt']);
+    return out;
+  }
+  /** Die Begründung (Subsumtion): warum Wohnungsverweisung und Rückkehrverbot unerlässlich sind – aus allem, was erfasst ist. */
+  function begruendung(d) {
+    const art = wvArt(d), p = pgOf(d);
+    if ((art !== 'wvrv' && art !== 'rv') || p.sub === false) return '';
+    const G = P(d, 'gs'), B = P(d, 'bs'), F = faktoren(d), t = [];
+    const M = art === 'wvrv' ? { nom: 'Die Wohnungsverweisung und das Rückkehrverbot', akk: 'die Wohnungsverweisung und das Rückkehrverbot', kurz: 'Die Maßnahmen verschaffen', sind: 'sind', sie: 'sie sind' } : { nom: 'Das Rückkehrverbot', akk: 'das Rückkehrverbot', kurz: 'Das Rückkehrverbot verschafft', sind: 'ist', sie: 'es ist' };
+    if (p.vor === 'nein' && F.some(x => x.tat)) t.push('Zwar sind bislang keine gleichgelagerten Sachverhalte bekannt, doch lässt bereits das aktuelle Geschehen weitere Übergriffe erwarten.');
+    t.push(`In der Gesamtschau ist von einer gegenwärtigen Gefahr für Leib, Leben oder Freiheit ${G.gen} auszugehen, die von ${B.dat} ausgeht.`);
+    // Mehrere Umstände auf Seiten der geschädigten Person: ein Glied statt dreimal „… der Geschädigten“
+    const OPF = { unterlegen: 'körperliche Unterlegenheit', angst: 'erkennbare Angst', belast: 'Belastungssituation' }, op = F.filter(x => OPF[x.k]);
+    const noms = [];
+    for (const x of F) { if (!OPF[x.k] || op.length < 2) noms.push(x.nom); else if (x === op[0]) noms.push(`die besondere Verletzlichkeit ${G.gen} (${op.map(y => OPF[y.k]).join(', ')})`); }
+    if (noms.length) t.push(`Hierfür ${noms.length > 1 ? 'sprechen' : 'spricht'} insbesondere ${joinUnd(noms)}.`);
+    if (p.schluss === false) t.push('Ohne polizeiliches Einschreiten ist in naher Zukunft mit weiteren Übergriffen zu rechnen.');
+    t.push(`Mildere, gleich geeignete Mittel stehen nicht zur Verfügung: Ein Platzverweis wirkt nur kurzfristig und eine Gefährderansprache allein lässt ${legitim(d) ? `angesichts der fehlenden Einsicht ${B.gen} ` : ''}keine nachhaltige Verhaltensänderung erwarten.`);
+    t.push(`Nur die räumliche Trennung durch ${M.akk} schützt ${G.akk}${kinderN(d) ? ' und ' + kindAkk(kinderOf(d)) : ''} wirksam vor weiteren Übergriffen.`);
+    t.push(`Das Interesse ${B.gen}, die Wohnung weiter zu nutzen, tritt hinter den Schutz von Leib, Leben und Freiheit ${G.gen} zurück${getPath(d, 'bsm.auf') === 'anschrift' ? `, zumal ${B.er} für die Dauer des Rückkehrverbots anderweitig unterkommen kann` : ''}.`);
+    t.push(`${M.kurz} ${G.dat} zudem die Zeit, in Ruhe über ${poss(G, 'e')} weitere Lebensgestaltung zu entscheiden und gegebenenfalls Schutz nach dem Gewaltschutzgesetz zu beantragen.`);
+    t.push(`${M.nom} gemäß § 34a PolG NRW ${M.sind} daher zur Abwehr dieser Gefahr unerlässlich; ${M.sie} geeignet, erforderlich und angemessen.`);
+    return t.join(' ');
+  }
+  /** 6 Gefahrenprognose: je Gesichtspunkt ein Absatz, der Schlusssatz der Vorlage, dann die Begründung. */
+  function prognoseText(d) {
+    const G = P(d, 'gs'), B = P(d, 'bs'), p = pgOf(d);
+    const teile = [naeheText(d), vorText(d), gewaltText(d), rauschText(d), gsLageText(d)].filter(Boolean);
+    if (has(p.text)) teile.push(ohnePunkt(p.text) + '.');
+    if (!teile.length) return '';
+    if (p.schluss !== false) teile[teile.length - 1] += ` Es ist davon auszugehen, dass es zu weiteren gleichgelagerten Delikten, ausgehend von ${B.dat}, kommen wird, sollten keine gerichtlichen Verfügungen von ${G.dat} erwirkt werden.`;
+    const b = begruendung(d); if (b) teile.push(b);
+    return teile.join('\n');
+  }
+  const progLeer = d => { const p = pgOf(d); return !arr(p.f).length && !p.vor && !arr(p.rz).length && !arr(p.rp).length && !p.geld && !has(p.text) && !has(p.gew); };
+
+  /* ---------- Verknüpfungen: was schon erfasst ist und zu einer Frage der Prognose passt ---------- */
+  const kurzZ = (s, n = 38) => { s = str(s).replace(/\s+/g, ' '); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
+  /** Vorschläge [{ p: Pfad, v: Wert, f: Folie, aus: Herkunft }] – nur aus Eingaben, nie aus Vermutungen. */
+  function vorschlaege(d) {
+    const G = P(d, 'gs'), B = P(d, 'bs'), m = d.bsm || {}, o = d.ort || {}, gs = d.gs || {}, ex = exEin(d), out = [], seen = new Set();
+    const add = (p, v, f, aus) => { const k = p + '|' + v; if (seen.has(k)) return; seen.add(k); out.push({ p, v, f, aus }); };
+    const { gem, bs } = kinderNaehe(d);
+    if (gem.length) add('prog.f', 'kinder', 'pgN', `Wer war da: ${gem.length > 1 ? 'gemeinsame Kinder' : 'gemeinsames Kind'}`);
+    else if (bs.length) add('prog.f', 'kinder', 'pgN', `Wer war da: Kind ${B.gen}`);
+    if (m.schl === 'mit') add('prog.f', 'haushalt', 'pgN', 'Maßnahmen: Schlüssel für die gemeinsame Wohnung');
+    if (m.gegenst && m.gegenstNutz === 'ja') add('prog.f', 'eigentum', 'pgN', 'Maßnahmen: nur das Nötigste mitgenommen');
+    if (m.auf === 'keine') add('prog.f', 'unterkunft', 'pgN', 'Maßnahmen: keinen Aufenthalt genannt');
+    if (m.schl === 'ohne' && m.gefunden !== 'ja') add('prog.f', 'schluessel', 'pgN', 'Maßnahmen: Schlüssel nicht mitgeführt');
+    const vt = [str(gs.verlText), str(gs.schmerzText)].filter(Boolean).join(', ');
+    if (/würg|drossel|strangul|\bhals/i.test(vt)) add('prog.f', 'hals', 'pgT', `Verletzungen: „${kurzZ(vt)}“`);
+    if (gs.rtw === 'ja') add('prog.f', 'intensitaet', 'pgT', gs.rtwWie === 'kh' ? 'Verletzungen: ins Krankenhaus gebracht' : 'Verletzungen: Rettungswagen');
+    if (kinderN(d)) add('prog.f', 'kinderAnw', 'pgT', 'Wer war da: Kinder in der Wohnung');
+    const sp = SPUREN.filter(([k]) => arr(o.spuren).includes(k)).map(x => x[1]);
+    if (sp.length) add('prog.f', 'wohnung', 'pgT', `Wohnung: ${kurzZ(sp.join(', '))}`);
+    if (m.reakt === 'widerspruch') add('prog.f', 'uneinsichtig', 'pgT', 'Maßnahmen: hat widersprochen');
+    const vh = verhOf(d), ang = VERH_ALL.filter(([k]) => ANGST_VERH.includes(k) && vh.has(k)).map(([, l]) => (typeof l === 'function' ? l(G, B) : l));
+    const wk = WIRKT.filter(([k]) => (k === 'veraengstigt' || k === 'eingeschuechtert') && arr(getPath(d, 'ein.wirk')).includes(k)).map(x => 'wirkte ' + x[1]);
+    if (ang.length || wk.length) add('prog.f', 'angstGs', 'pgO', `Verhalten: ${kurzZ([...ang, ...wk].join(', '))}`);
+    if (ex && ex.alk) add('prog.rz', 'alk', 'pgR', `${ex.aus}: alkoholisiert${ex.aat ? `, AAT ${aatText(ex.aat)} mg/l` : ''}`);
+    if (ex && ex.drog) add('prog.rz', 'drog', 'pgR', `${ex.aus}: Drogeneinfluss${ex.stoffe.length ? ` (${ex.stoffe.map(s => STOFF_N[s] || s).join(', ')})` : ''}`);
+    const au = new Set(arr(o.auff)), alkW = AUFF.filter(([k]) => (k === 'flaschen' || k === 'alkgeruch') && au.has(k)).map(x => x[1]);
+    if (alkW.length) { add('prog.rp', 'alk', 'pgR', `Wohnung: ${alkW.join(', ')}`); add('prog.rq', 'wohnung', 'pgR', 'Wohnung: s. o.'); }
+    if (au.has('btm')) { add('prog.rp', 'btm', 'pgR', 'Wohnung: Konsumutensilien'); add('prog.rq', 'wohnung', 'pgR', 'Wohnung: s. o.'); }
+    if (ex && ex.stoffe.includes('thc')) add('prog.st', 'gras', 'pgR', `${ex.aus}: Vortest THC`);
+    const sy = ex ? ex.stoffe.filter(s => SYNTH.includes(s)) : [];
+    if (sy.length) add('prog.st', 'synth', 'pgR', `${ex.aus}: Vortest ${sy.map(s => STOFF_N[s]).join(', ')}`);
+    return out;
+  }
+  /** Was nicht zusammenpasst: [Folie, Hinweis] – die Antwort bleibt, wie sie ist; die Folie sagt es nur. */
+  function widersprueche(d) {
+    const B = P(d, 'bs'), p = pgOf(d), f = pf(d), m = d.bsm || {}, rp = pa(d, 'rp'), au = new Set(arr(getPath(d, 'ort.auff'))), out = [];
+    const w = AUFF.filter(([k]) => ['flaschen', 'alkgeruch', 'btm'].includes(k) && au.has(k)).map(x => x[1]);
+    if (rp.has('keine') && w.length) out.push(['pgR', `„Keine Hinweise“ – in der Wohnung fiel aber auf: ${w.join(', ')}.`]);
+    if (f.has('unterkunft') && m.auf === 'anschrift') out.push(['pgN', '„Keine andere Unterkunft“ – bei den Maßnahmen ist aber eine Anschrift für die Zeit des Rückkehrverbots genannt.']);
+    if (f.has('schluessel') && (m.schl === 'mit' || m.gefunden === 'ja')) out.push(['pgN', '„Schlüssel nicht sichergestellt“ – bei den Maßnahmen wurde ein Schlüssel übergeben.']);
+    if (p.vor === 'nein' && ['frueherWv', 'verstoss', 'schutzanordnung'].some(k => f.has(k))) out.push(['pgV', '„Nichts bekannt“ – angetippt sind aber frühere Schutzmaßnahmen.']);
+    if (f.has('uneinsichtig') && m.reakt === 'halten') out.push(['pgT', `„Uneinsichtig“ – bei den Maßnahmen gab ${B.er} aber an, sich an das Rückkehrverbot halten zu wollen.`]);
+    const ruhig = arr(getPath(d, 'ein.wirk')).filter(k => k === 'gefasst' || k === 'ruhig');
+    if (f.has('angstGs') && ruhig.length && !ANGST_VERH.some(k => verhOf(d).has(k))) out.push(['pgO', `„Hat erkennbar Angst“ – im Verhalten steht „wirkte ${ruhig.map(k => WIRKT.find(x => x[0] === k)[1]).join(' und ')}“. Woran war die Angst zu erkennen?`]);
+    return out;
+  }
+  /** Was für die Begründung noch nicht beantwortet ist: [Folie, Kurzname]. */
+  function lueckenPg(d) {
+    const p = pgOf(d), f = pf(d), out = [];
+    if (!PG_NAEHE_K.some(k => f.has(k))) out.push(['pgN', 'Räumliche Nähe']);
+    if (!p.vor) out.push(['pgV', 'Gleichgelagerte Sachverhalte']);
+    if (!has(p.gew) && ![...PG_TAT, ...PG_PERS].some(([k]) => f.has(k))) out.push(['pgT', 'Gewaltbereitschaft']);
+    if (!arr(p.rz).length && !arr(p.rp).length) out.push(['pgR', 'Alkohol, Drogen']);
+    if (!p.geld) out.push(['pgR', 'Finanzielle Engpässe']);
+    if (!PG_OPF.some(([k]) => f.has(k))) out.push(['pgO', 'Lage der geschädigten Person']);
+    return out;
   }
 
   /** 7 Maßnahmen/Sonstiges */
@@ -569,7 +839,7 @@
   const fmtDatum = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str(iso)); return m ? `${m[3]}.${m[2]}.${m[1]}` : str(iso); };
   const fmtEuro = v => { const n = Number(String(v).replace(/\./g, '').replace(',', '.')); return Number.isFinite(n) ? n.toLocaleString('de-DE') + ' €' : str(v); };
   const TEXTE = { ein: eintreffen, gs: opferText, bs: taeterText, prog: prognoseText, sonst: sonstText };
-  const LIVE = { ...TEXTE, kind: d => [kinderText(d), weitereText(d)].filter(Boolean).join(' '), ort: d => tatort(d, namen(d)) };
+  const LIVE = { ...TEXTE, kind: d => [kinderText(d), weitereText(d)].filter(Boolean).join(' '), ort: d => tatort(d, namen(d)), pgN: naeheText, pgV: vorText, pgT: gewaltText, pgR: rauschText, pgO: gsLageText };
   const nrOf = (d, k) => { const v = getPath(d, 'nr.' + k); return v === undefined ? ABSCHNITTE.find(a => a[0] === k)[2] : str(v).replace(/[^\d.]/g, '').replace(/\.+$/, ''); };
   /** Überschrift mit Rolle in der passenden Form: „Maßnahmen gegenüber der Geschädigten“. */
   function titel(d, k) {
@@ -608,6 +878,17 @@
     if (e && e.weint) { e.verh = [...new Set(['weint', ...arr(e.verh)])]; delete e.weint; ch = true; }
     const m = d.bsm && typeof d.bsm === 'object' ? d.bsm : null;
     if (m && !m.aufAdr && (has(m.aufStr) || has(m.aufPlz))) { m.aufAdr = adrAlt(m.aufStr, m.aufPlz); delete m.aufStr; delete m.aufPlz; ch = true; }
+    // Gefahrenprognose der früheren Liste: Vorgeschichte, Nähe und Rausch haben jetzt eigene Fragen
+    const pr = d.prog && typeof d.prog === 'object' ? d.prog : null;
+    if (pr && arr(pr.f).some(k => PG_ALT.includes(k))) {
+      const f = new Set(arr(pr.f)), uniq = (a, v) => [...new Set([...arr(a), v])];
+      if (f.delete('wiederholt')) { pr.vor = 'ja'; pr.vq = uniq(pr.vq, 'angaben'); if (!pr.vh) pr.vh = 'mehrfach'; }
+      if (f.delete('vorerk')) { pr.vor = 'ja'; pr.vq = uniq(pr.vq, 'poliz'); }
+      if (f.delete('naehe')) { f.add('haushalt'); const kn = kinderNaehe(d); if (kn.gem.length || kn.bs.length) f.add('kinder'); }
+      if (f.delete('rausch')) pr.rz = uniq(pr.rz, 'alk');
+      if (f.delete('legitim')) f.add('bezug');
+      pr.f = [...f]; if (!pr.f.length) delete pr.f; ch = true;
+    }
     if (d.art !== 'straf') { d.art = 'straf'; ch = true; } // für die Schilderungen: Strafanzeige
     return ch;
   }
@@ -617,7 +898,8 @@
    *  – die Anschrift aus „Allgemeines“ und Gebäude, Geschoss, Seite aus dem Ort-Assistenten der Eintreffsituation,
    *  – die Beteiligten (verknüpft: Namen und Geschlecht folgen der Quelle; genau eine geschädigte bzw. beschuldigte
    *    Person im Vorgang wird von selbst übernommen),
-   *  – wo Verletzungen und Strafantrag der geschädigten Person schon stehen (dann hier nicht noch einmal).
+   *  – wo Verletzungen und Strafantrag der geschädigten Person schon stehen (dann hier nicht noch einmal),
+   *  – Alkohol- und Drogeneinfluss der beschuldigten Person aus den Schilderungen (Vorschlag in der Gefahrenprognose).
    * Vorbelegt wird nur, solange das Feld leer ist oder den zuletzt übernommenen Wert trägt (d.vgv); Eigenes bleibt.
    */
   function nimmt(d, ctx) {
@@ -665,6 +947,9 @@
     // Wo stehen Verletzungen und Strafantrag der geschädigten Person schon?
     const A = arr(ctx && ctx.antworten), gk = nKey(d.gs), ext = {};
     if (has(getPath(d, 'gs.nachname'))) for (const a of A) { if (!a || a.k !== gk) continue; if (a.verl && !ext.verl) ext.verl = a.aus; if (a.sa && !ext.sa) ext.sa = a.aus; }
+    // Alkohol und Drogen der beschuldigten Person aus den Schilderungen – für die Gefahrenprognose (nur als Vorschlag)
+    const bk = nKey(d.bs), ein = has(getPath(d, 'bs.nachname')) ? arr(ctx && ctx.einfluss).find(x => x && x.k === bk) : null;
+    if (ein) ext.ein = { alk: !!ein.alk, drog: !!ein.drog, ...(has(ein.aat) ? { aat: str(ein.aat) } : {}), ...(arr(ein.stoffe).length ? { stoffe: arr(ein.stoffe) } : {}), aus: str(ein.aus) || 'Schilderungen' };
     if (JSON.stringify(d.ext || {}) !== JSON.stringify(ext)) { if (Object.keys(ext).length) d.ext = ext; else delete d.ext; ch = true; }
     return ch;
   }
@@ -713,7 +998,13 @@
       if (!b.auf) m.push('Aufenthalt / Zustellung');
       if (b.auf === 'anschrift' && !has(getPath(d, 'bsm.aufAdr.strasse')) && !has(b.aufStr)) m.push('Anschrift für die Zeit des Rückkehrverbots');
       if (b.auf === 'keine' && !has(b.wache)) m.push('Dienststelle für die Hinterlegung');
-      if (!arr(getPath(d, 'prog.f')).length && !has(getPath(d, 'prog.text'))) m.push('Gefahrenprognose');
+      if (progLeer(d)) m.push('Gefahrenprognose');
+      else {
+        const pg = pgOf(d);
+        if (!pg.vor) m.push('Gefahrenprognose: gleichgelagerte Sachverhalte bekannt?');
+        if (!arr(pg.rp).length && !arr(pg.rz).includes('alk')) m.push('Gefahrenprognose: Hinweise auf Alkohol oder Drogen?');
+        if (!pg.geld) m.push('Gefahrenprognose: finanzielle Engpässe?');
+      }
     }
     if (kinderN(d) && !arr(getPath(d, 'sonst.kind')).length && !getPath(d, 'sonst.schlafen')) m.push('Zustand der Kinder');
     return m;
@@ -725,7 +1016,9 @@
 
   /* ======================= Maske ======================= */
   const V = { id: null, s: 'mask', f: 'bet', focus: '', auf: new Set() }; // auf: Übernahmen, die zum Ändern aufgeklappt sind
-  const folien = d => { const a = wvArt(d); return ['bet', ...(verlWo(d) ? [] : ['verl']), 'ort', 'anw', 'tuer', 'wohn', 'verh', 'sa', 'gs', 'bs1', ...(a === 'wvrv' || a === 'rv' ? ['bs2'] : []), 'prog', 'sonst']; };
+  /** Antworten, die sich ausschließen: wer die eine antippt, wählt die andere ab. */
+  const EXKL = { 'prog.f': { ehe: ['paar'], paar: ['ehe'] }, 'prog.rp': { keine: ['alk', 'btm'], alk: ['keine'], btm: ['keine'] } };
+  const folien = d => { const a = wvArt(d); return ['bet', ...(verlWo(d) ? [] : ['verl']), 'ort', 'anw', 'tuer', 'wohn', 'verh', 'sa', 'gs', 'bs1', ...(a === 'wvrv' || a === 'rv' ? ['bs2'] : []), ...PG_FOLIEN, 'sonst']; };
   const $ = s => document.querySelector(s);
   /** ab: zweites Tippen hebt die Auswahl wieder auf */
   const seg = (path, cur, opts, cls = 'w-seg', ab = false) => `<div class="${cls}" role="group">${opts.map(([v, l]) => `<button type="button" class="${cls === 'w-seg' ? 'w-opt' : 'chip'}" data-sd="set" data-p="${esc(path)}" data-v="${esc(v)}"${ab ? ' data-ab="1"' : ''} aria-pressed="${String(cur === v)}">${esc(l)}</button>`).join('')}</div>`;
@@ -816,7 +1109,7 @@
         <div class="sd-two"><div><label class="w-hint" for="hgPv${i}">Vorname</label>${textIn(`hgPv${i}`, `weitere.${i}.vorname`, p.vorname, 'Erika', 60)}</div><div><label class="w-hint" for="hgPn${i}">Nachname</label>${textIn(`hgPn${i}`, `weitere.${i}.nachname`, p.nachname, 'Schulz', 60)}</div></div>
         <div class="sd-inl"><label class="w-hint" for="hgPb${i}">Wer ist das? (optional)</label>${textIn(`hgPb${i}`, `weitere.${i}.bez`, p.bez, `die Mutter ${G.gen}`, 80)}</div></div>`).join('');
     const anw = `<div class="w-q" data-q="bsda"><span class="w-lbl">${esc(B.NomN)} in der Wohnung?${data.mitEs ? '' : ' <i class="w-req" title="Pflicht">•</i>'}</span>${seg('ein.bsDa', e.bsDa, [['da', 'Ja, getrennt befragt'], ['weg', 'Nein, vorher gegangen']])}</div>
-      <div class="w-q full w-head"><span class="w-head-t">Kinder in der Wohnung</span><span class="w-head-h">Je Kind: Vorname, Nachname, Alter und von wem es ist.</span></div>
+      <div class="w-q full w-head"><span class="w-head-t">Kinder in der Wohnung</span><span class="w-head-h">Je Kind: Vorname, Nachname, Alter und von wem es ist – „Kind von“ trägt später die Gefahrenprognose.</span></div>
       ${kinder}
       <div class="w-q" data-q="kadd"><div class="w-chips"><button type="button" class="chip" data-sd="kadd">+ ${K.length ? 'Weiteres Kind' : 'Kind'}</button>${K.length ? '' : tog('kinder.keine', keineKinder(data), 'Keine Kinder in der Wohnung')}</div></div>
       <div class="w-q full w-head"><span class="w-head-t">Weitere Personen</span><span class="w-head-h">Optional – z. B. Angehörige, Nachbarn.</span></div>
@@ -875,11 +1168,51 @@
           ${m.auf === 'keine' ? `<div class="w-q">${satz('„… wird in … hinterlegt“ – Dienststelle mit Artikel', textIn('hgWache', 'bsm.wache', m.wache, WACHE_STD, 80))}${vorschlag('bsm.wache', zuletzt(api, 'bsm.wache', [WACHE_STD]), m.wache)}<p class="w-hint sd-hint">Die Bestätigung bleibt dort für die Dauer des Rückkehrverbots hinterlegt.</p></div>` : ''}`;
     }
     const bsEnde = `<div class="w-q" data-q="bsT">${satz('Weitere Maßnahme (ganzer Satz, optional)', textIn('hgBsT', 'bsm.text', m.text, 'Er begab sich anschließend zu seinem Bruder', 300))}</div>${out('bs', taeterText(data))}`;
-    /* --- 6 Gefahrenprognose --- */
-    const groups = PROG.map(([g, items]) => `<div class="sd-wg"><span class="w-mk-gt">${esc(g)}</span>${flips('prog.f', pr.f, items.filter(([k]) => !['kinderAnw'].includes(k) || kinderN(data)).map(x => [x[0], x[1]]))}</div>`).join('');
-    const prog = `<div class="w-q" data-q="prog"><span class="w-lbl">Was spricht für weitere Übergriffe?</span><p class="w-hint">Jeder Punkt wird ein Satz – in der Reihenfolge, in der du sie antippst. Grundlage: Angaben der Beteiligten, Erkenntnisse aus Kriminalakten, ViVA und früheren Einsätzen, Zustand von Opfer, Kindern und Wohnung.</p>${groups}
-        ${satz('Eigene Ergänzung (ganze Sätze, optional)', textIn('hgProgT', 'prog.text', pr.text, 'Er kündigte an, „das nächste Mal richtig zuzuschlagen“', 600))}
-        <div class="w-chips sd-gap">${tog('prog.schlussAus', pr.schluss === false, 'Ohne Schlusssatz „weitere gleichgelagerte Delikte …“').replace('data-sd="tog" data-p="prog.schlussAus"', 'data-sd="schluss"')}</div></div>
+    /* --- 6 Gefahrenprognose: sechs Folien. Vorschläge (gestrichelt) kommen aus den Eingaben davor – mit Herkunft. --- */
+    const VS = vorschlaege(data), vmap = new Map(VS.map(x => [x.p + '|' + x.v, x.aus])), pf0 = pf(data);
+    const vflips = (path, cur, opts) => `<div class="w-chips">${opts.map(([v, l]) => { const on = arr(cur).includes(v), r = !on && vmap.get(path + '|' + v); return `<button type="button" class="chip${r ? ' hg-vor' : ''}" data-sd="flip" data-p="${esc(path)}" data-v="${esc(v)}" aria-pressed="${String(on)}">${esc(lab(l))}${r ? `<small>${esc(r)}</small>` : ''}</button>`; }).join('')}</div>`;
+    const offenV = fo => VS.filter(x => x.f === fo && !arr(getPath(data, x.p)).includes(x.v));
+    const vorKnopf = fo => { const n = offenV(fo).length; return n ? `<div class="w-q" data-q="vor_${fo}"><div class="w-info hg-vk"><span>${n === 1 ? 'Ein Vorschlag' : `${n} Vorschläge`} aus deinen Eingaben – gestrichelt, mit Herkunft. Antippen übernimmt.</span><button type="button" class="btn btn-light btn-sm" data-sd="vorsch" data-f="${fo}">Alle übernehmen</button></div></div>` : ''; };
+    const wid = fo => widersprueche(data).filter(x => x[0] === fo).map(x => `<p class="w-hint sd-hint hg-warn">${esc(x[1])}</p>`).join('');
+    const kn = kinderNaehe(data), kNam = L => L.map(k => str(k.vorname)).filter(Boolean).join(', ');
+    const kidsL = kn.gem.length ? `${kn.gem.length > 1 ? 'Gemeinsame Kinder' : 'Gemeinsames Kind'}${kNam(kn.gem) ? ': ' + kNam(kn.gem) : ''}` : kn.bs.length ? `Kind ${B.gen}${kNam(kn.bs) ? ': ' + kNam(kn.bs) : ''}` : '';
+    const famHint = famOf(data) && !pf0.has('ehe') && !pf0.has('paar') ? `<p class="w-hint sd-hint">Zum Abgleich: gleicher Nachname (${esc(famOf(data))}) – verheiratet, Partner oder verwandt?</p>` : '';
+    const pgN = `${vorKnopf('pgN')}<div class="w-q" data-q="naehe"><span class="w-lbl">Was spricht dafür, dass ${esc(B.nom)} die Nähe ${esc(zuDat(G))} sucht?</span>${vflips('prog.f', pr.f, PG_NAEHE.filter(([k]) => k !== 'kinder' || kidsL).map(([k, l]) => [k, k === 'kinder' ? kidsL : l]))}${famHint}${wid('pgN')}</div>
+      ${out('pgN', naeheText(data), 'Im Text')}`;
+    const pgV = `<div class="w-q" data-q="vor"><span class="w-lbl">Sind gleichgelagerte Sachverhalte zu Lasten ${esc(G.gen)} bekannt?${wv ? ' <i class="w-req" title="Pflicht">•</i>' : ''}</span>${seg('prog.vor', pr.vor, [['ja', 'Ja'], ['nein', 'Nein, nichts bekannt']], 'w-chips', true)}
+        ${pr.vor ? `<div class="sd-inl"><span class="w-hint">${pr.vor === 'ja' ? 'Woher bekannt?' : 'Geprüft:'}</span>${flips('prog.vq', pr.vq, [['poliz', 'Polizeiliche Auskunftssysteme'], ['angaben', `Angaben ${G.gen}`]])}</div>` : ''}
+        ${pr.vor === 'ja' ? `<div class="sd-inl"><span class="w-hint">Wie oft?</span>${seg('prog.vh', pr.vh, [['einmal', 'Einmal'], ['mehrfach', 'Mehrfach']], 'w-chips', true)}</div>` : ''}</div>
+      <div class="w-q" data-q="vorf"><span class="w-lbl">Außerdem</span>${flips('prog.f', pr.f, PG_VOR.filter(([k]) => k !== 'zunahme' || pr.vor === 'ja'))}${wid('pgV')}</div>
+      <div class="w-q" data-q="vorT">${satz('Was ist bekannt? (ganze Sätze, optional)', textIn('hgVorT', 'prog.vText', pr.vText, `Im Juli 2026 schlug ${B.er} ${G.ihm} bereits ins Gesicht`, 400))}</div>
+      ${out('pgV', vorText(data), 'Im Text')}`;
+    const pgT = `${vorKnopf('pgT')}<div class="w-q" data-q="gew"><label class="w-lbl" for="hgGew">Gewaltbereitschaft in diesem Einsatz – in eigenen Worten</label><textarea class="input" id="hgGew" data-sk="prog.gew" rows="3" placeholder="${esc(`${B.Er} schlug weiter zu, als ${G.er} bereits am Boden lag`)}" autocomplete="off" autocapitalize="sentences" spellcheck="true" maxlength="800">${esc(pr.gew || '')}</textarea><p class="w-hint sd-hint">Im Text: „Die Gewaltbereitschaft ${esc(B.gen)} zeigte sich im vorliegenden Fall deutlich: …“</p></div>
+      <div class="w-q" data-q="tat"><span class="w-lbl">Die Tat</span>${vflips('prog.f', pr.f, PG_TAT.filter(([k]) => k !== 'kinderAnw' || kinderN(data)))}</div>
+      <div class="w-q" data-q="pers"><span class="w-lbl">${esc(B.Nom)} danach</span>${vflips('prog.f', pr.f, PG_PERS)}${wid('pgT')}
+        ${pf0.has('uneinsichtig') || pf0.has('bezug') || pf0.has('legitim') ? `<div class="w-info sd-gap">Daraus folgt im Text: „… muss davon ausgegangen werden, dass der Einsatz von Gewalt für ${esc(B.akk)} ein legitimes Mittel darstellt …“</div><div class="w-chips sd-gap">${tog('prog.legitimAus', pr.legitimAus, 'Ohne diesen Rückschluss')}</div>` : '<p class="w-hint sd-hint">Uneinsichtig oder fehlender Bezug: daraus folgt der Rückschluss, dass Gewalt für die Person ein legitimes Mittel ist.</p>'}</div>
+      ${out('pgT', gewaltText(data), 'Im Text')}`;
+    const rz = arr(pr.rz), rp = arr(pr.rp), st = arr(pr.st), drogen = rz.includes('drog') || rp.includes('btm');
+    const pgR = `${vorKnopf('pgR')}<div class="w-q" data-q="rz"><span class="w-lbl">Zur Tatzeit</span>${vflips('prog.rz', rz, PG_RZ)}</div>
+      <div class="w-q" data-q="rp"><span class="w-lbl">${rz.includes('alk') ? 'Darüber hinaus: ' : ''}Gibt es Hinweise auf ein Problem mit Alkohol oder anderen Betäubungsmitteln?${wv && !rz.includes('alk') ? ' <i class="w-req" title="Pflicht">•</i>' : ''}</span>${vflips('prog.rp', rp, PG_RP)}
+        ${rp.includes('alk') || rp.includes('btm') ? `<div class="sd-inl"><span class="w-hint">Woher?</span>${vflips('prog.rq', pr.rq, PG_RQ)}</div>` : ''}</div>
+      ${drogen ? `<div class="w-q" data-q="st"><span class="w-lbl">Welche Drogen?</span>${vflips('prog.st', st, PG_ST)}</div>` : ''}
+      ${drogen && st.includes('synth') ? `<div class="w-q" data-q="sy"><span class="w-lbl">Warum wirkt das gefährdungsverschärfend?</span>${flips('prog.sy', pr.sy, PG_SY.map(x => [x[0], x[1]]))}${satz('Eigene Begründung (ganzer Satz, optional)', textIn('hgSy', 'prog.syText', pr.syText, `${B.Er} war nach eigenen Angaben seit zwei Tagen wach`, 300))}</div>` : ''}
+      <div class="w-q" data-q="geld"><span class="w-lbl">Sind finanzielle Engpässe im Haushalt erkennbar?${wv ? ' <i class="w-req" title="Pflicht">•</i>' : ''}</span>${seg('prog.geld', pr.geld, [['ja', 'Ja'], ['nein', 'Nein, nicht erkennbar']], 'w-chips', true)}
+        ${pr.geld === 'ja' ? `<div class="sd-inl"><span class="w-hint">Woran?</span>${flips('prog.gw', pr.gw, PG_GW.map(([k, l]) => [k, lab(l)]))}</div>${satz('Weiteres (ganzer Satz, optional)', textIn('hgGeld', 'prog.gText', pr.gText, 'Die Miete ist seit zwei Monaten nicht gezahlt', 300))}${drogen || rp.includes('alk') ? '<p class="w-hint sd-hint">Im Text verknüpft: Der Konsum belastet die knappen Mittel – Verunsicherung und Reibereien.</p>' : ''}` : ''}</div>
+      ${wid('pgR')}${out('pgR', rauschText(data), 'Im Text')}`;
+    const abgl = WIRKT.filter(([k]) => ['verstoert', 'apathisch', 'abwesend', 'aufgeloest', 'erschoepft'].includes(k) && arr(e.wirk).includes(k)).map(x => x[1]);
+    const pgO = `${vorKnopf('pgO')}<div class="w-q" data-q="opf"><span class="w-lbl">Was trifft auf ${esc(G.akk)} zu?</span>${vflips('prog.f', pr.f, PG_OPF)}${pf0.has('psych') && abgl.length ? `<p class="w-hint sd-hint">Zum Abgleich aus dem Verhalten: wirkte ${esc(joinUnd(abgl))}.</p>` : ''}${wid('pgO')}</div>
+      ${pf0.has('unterlegen') ? `<div class="w-q" data-q="ug"><span class="w-lbl">Woran liegt die Unterlegenheit? (optional)</span>${flips('prog.ug', pr.ug, PG_UG.map(x => [x[0], lab(x[1])]))}<p class="w-hint sd-hint">Im Text: „… wodurch eine besondere Empfindlichkeit gegenüber Angriffssituationen und eine eingeschränkte Fähigkeit, sich gegen Angriffe zu verteidigen, angenommen wird.“</p></div>` : ''}
+      ${pf0.has('einschraenk') ? `<div class="w-q" data-q="eh"><span class="w-lbl">„… schränken ${esc(G.akk)} nach eigenen Angaben im Hinblick auf … maßgeblich ein“</span>${flips('prog.eh', pr.eh, PG_EH.map(x => [x[0], x[1]]))}${satz('Oder in eigenen Worten', textIn('hgEh', 'prog.ehText', pr.ehText, `${poss(G, 'e')} Arbeit als Pflegekraft`, 120))}</div>` : ''}
+      ${out('pgO', gsLageText(data), 'Im Text')}`;
+    const FK = faktoren(data), LU = lueckenPg(data), WI = widersprueche(data), nV = VS.filter(x => !arr(getPath(data, x.p)).includes(x.v)).length;
+    const netz = `<div class="w-q" data-q="netz"><span class="w-lbl">Woraus die Begründung entsteht</span><p class="w-hint sd-hint">Jeder Umstand mit den Eingaben, die ihn tragen – „↳“ verknüpft mit Folien davor. Antippen öffnet die Folie.</p>
+        ${FK.length ? `<ul class="hg-netz">${FK.map(x => { const her = [...new Set(x.keys.map(k => vmap.get(k)).filter(Boolean))]; return `<li><button type="button" data-sd="geh" data-f="${x.f}"><b>${esc(x.l)}</b>${x.wo.length ? `<span>${esc(x.wo.join(' · '))}</span>` : ''}${her.map(h => `<i class="hg-aus">↳ ${esc(h)}</i>`).join('')}</button></li>`; }).join('')}</ul>` : '<p class="w-hint">Noch kein Umstand erfasst.</p>'}
+        ${LU.length ? `<span class="w-hint sd-gap">Noch nicht beantwortet</span><div class="w-chips">${LU.map(([fo, l]) => `<button type="button" class="chip sm" data-sd="geh" data-f="${fo}">${esc(l)} ›</button>`).join('')}</div>` : ''}
+        ${nV ? `<p class="w-hint sd-hint">${nV === 1 ? 'Ein Vorschlag' : `${nV} Vorschläge`} aus deinen Eingaben noch nicht übernommen – sie stehen gestrichelt auf den Folien davor.</p>` : ''}
+        ${WI.map(x => `<p class="w-hint sd-hint hg-warn">${esc(x[1])} <button type="button" class="link" data-sd="geh" data-f="${x[0]}">Ansehen</button></p>`).join('')}</div>`;
+    const pgE = `${netz}
+      <div class="w-q" data-q="progT">${satz('Eigene Ergänzung (ganze Sätze, optional)', textIn('hgProgT', 'prog.text', pr.text, `${B.Er} kündigte an, „das nächste Mal richtig zuzuschlagen“`, 600))}</div>
+      <div class="w-q" data-q="schluss"><div class="w-chips">${tog('prog.schlussAus', pr.schluss === false, 'Ohne Schlusssatz „weitere gleichgelagerte Delikte …“').replace('data-sd="tog" data-p="prog.schlussAus"', 'data-sd="aus" data-p="prog.schluss"')}${wv ? tog('prog.subAus', pr.sub === false, 'Ohne Begründung zu § 34a').replace('data-sd="tog" data-p="prog.subAus"', 'data-sd="aus" data-p="prog.sub"') : ''}</div>${wv ? '' : '<p class="w-hint sd-hint">Die Begründung, warum Wohnungsverweisung und Rückkehrverbot unerlässlich sind, entsteht, sobald bei den Maßnahmen § 34a gewählt ist.</p>'}</div>
       ${out('prog', prognoseText(data))}`;
     /* --- 7 Maßnahmen/Sonstiges --- */
     const sonst = `${kinderN(data) ? `<div class="w-q" data-q="skind"><span class="w-lbl">Wie wirkten die Kinder?</span>${flips('sonst.kind', s.kind, SONST_KIND)}<div class="w-chips sd-gap">${tog('sonst.schlafen', s.schlafen, 'Schliefen während des Einsatzes')}</div><span class="w-lbl sd-gap">Weiterleitung</span>${seg('sonst.weiter', s.weiter, [['anregen', 'An entsprechende Stellen weiterleiten (anregen)'], ['ja', 'Jugendamt informiert']], 'w-chips', true)}</div>` : ''}
@@ -888,6 +1221,7 @@
       <div class="w-q" data-q="ga"><span class="w-lbl">Gefährderansprache</span>${seg('sonst.ga', s.ga, [['durch', 'Durchgeführt (Formular liegt bei)'], ['veranl', 'Veranlasst'], ['keine', 'Keine']], 'w-chips', true)}</div>
       <div class="w-q" data-q="sT">${satz('Weiteres (ganzer Satz, optional)', textIn('hgSoT', 'sonst.text', s.text, 'Die Wohnung wird in der Nacht bestreift', 300))}</div>
       ${out('sonst', sonstText(data))}`;
+    if (V.f === 'prog') V.f = 'pgN'; // frühere einzelne Folie
     const F = folien(data); if (!F.includes(V.f)) V.f = F[0];
     const i = F.indexOf(V.f), last = i === F.length - 1;
     const SEITE = {
@@ -896,13 +1230,18 @@
       ort: ['Wo ist die Wohnung?', 'Anschrift wie in „Allgemeines“, dann das Gebäude Schritt für Schritt – daraus entstehen der Tatort und die Örtlichkeit der Wohnungsverweisung.', ort],
       anw: ['Wer war in der Wohnung?', data.mitEs ? 'Wird an die Eintreffsituation des Vorgangs angehängt.' : `Gehört zu Abschnitt ${nrOf(data, 'ein')} Eintreffsituation.`, anw],
       tuer: ['Wie seid ihr in die Wohnung gekommen?', data.mitEs ? 'Wer euch erwartete, steht schon in der Eintreffsituation – hier nur Tür und Zutritt.' : 'Erwartung, Tür und Zutritt – alles optional.', tuer],
-      wohn: ['Wie sah es in der Wohnung aus?', 'Skala antippen, dann was auffiel. Nur, was du gesehen hast.', wohn],
+      wohn: ['Wie sah es in der Wohnung aus?', 'Skala antippen, dann was auffiel. Nur, was du gesehen hast – Spuren und Auffälligkeiten tauchen in der Gefahrenprognose als Vorschlag auf.', wohn],
       verh: [`Wie verhielt sich ${G.nom}?`, 'Tipp an, was du gesehen und gehört hast – „aufgeregt“ allein sagt dem Leser wenig. Daraus entstehen ganze Sätze; wichtig auch für die Gefahrenprognose.', verh],
       sa: ['Strafantrag und Aussagebereitschaft', 'Steht im Text bei den Maßnahmen gegenüber der geschädigten Person.', sa],
       gs: [`Hinweise an ${G.akk}`, `Abschnitt ${nrOf(data, 'gs')} ${titel(data, 'gs')}.`, opfer],
       bs1: ['Wohnungsverweisung und Rückkehrverbot', `Abschnitt ${nrOf(data, 'bs')} ${titel(data, 'bs')}.`, bsm + (wv ? '' : bsEnde)],
-      bs2: ['Gegenstände, Schlüssel und Aufenthalt', 'Was nach der Anordnung geschah.', bsm2 + bsEnde],
-      prog: ['Gefahrenprognose', 'Trägt bei wiederholter Gewalt oder einer Ersttat von hoher Intensität.', prog],
+      bs2: ['Gegenstände, Schlüssel und Aufenthalt', 'Was nach der Anordnung geschah – Schlüssel und Aufenthalt tauchen in der Gefahrenprognose als Vorschlag auf.', bsm2 + bsEnde],
+      pgN: ['Warum treffen sie wieder aufeinander?', `Gefahrenprognose 1/6 · Räumliche Nähe. Gestrichelt: Vorschläge aus deinen Eingaben – mit Herkunft, nichts ist von selbst gesetzt.`, pgN],
+      pgV: ['Gab es das schon einmal?', 'Gefahrenprognose 2/6 · Aus den polizeilichen Auskunftssystemen oder nach Angaben der Beteiligten.', pgV],
+      pgT: [`Wie gewaltbereit ist ${B.nom}?`, 'Gefahrenprognose 3/6 · Erst in eigenen Worten für diesen Einsatz, dann antippen, was passt.', pgT],
+      pgR: ['Alkohol, Drogen und Geld', 'Gefahrenprognose 4/6 · Was die Schilderungen und die Wohnung schon zeigen, steht als Vorschlag da.', pgR],
+      pgO: [`Wie verletzlich ist ${G.nom}?`, 'Gefahrenprognose 5/6 · Nur, was du siehst oder was sie selbst angibt.', pgO],
+      pgE: ['Prognose und Begründung', 'Gefahrenprognose 6/6 · Was erfasst ist, wird zur Begründung, warum Wohnungsverweisung und Rückkehrverbot unerlässlich sind.', pgE],
       sonst: ['Maßnahmen/Sonstiges', '', sonst]
     }[V.f];
     return `${api.kopf({ pos: [i + 1, F.length], jump: false, titel: SEITE[0], lead: SEITE[1] })}
@@ -957,7 +1296,18 @@
         if (path === 'ein.oeff' && !getPath(data, 'ein.zutritt') && v !== 'offen' && getPath(data, 'ein.oeff') === v) setPath(data, 'ein.zutritt', v); // wer öffnet, lässt meist auch hinein – änderbar
         save(); return true;
       }
-      case 'flip': { const path = b.dataset.p, v = b.dataset.v, a2 = arr(getPath(data, path)).slice(), k = a2.indexOf(v); if (k >= 0) a2.splice(k, 1); else a2.push(v); setPath(data, path, a2.length ? a2 : undefined); save(); return true; }
+      case 'flip': {
+        const path = b.dataset.p, v = b.dataset.v; let a2 = arr(getPath(data, path)).slice(); const k = a2.indexOf(v);
+        if (k >= 0) a2.splice(k, 1); else { a2.push(v); const ex = (EXKL[path] || {})[v]; if (ex) a2 = a2.filter(x => !ex.includes(x)); }
+        setPath(data, path, a2.length ? a2 : undefined); save(); return true;
+      }
+      /* Gefahrenprognose: alle Vorschläge einer Folie übernehmen, zu einer Folie springen, Standardsatz ab- und anwählen */
+      case 'vorsch': {
+        for (const x of vorschlaege(data).filter(y => y.f === b.dataset.f)) { let a2 = arr(getPath(data, x.p)).slice(); if (a2.includes(x.v)) continue; a2.push(x.v); const ex = (EXKL[x.p] || {})[x.v]; if (ex) a2 = a2.filter(y => !ex.includes(y)); setPath(data, x.p, a2); }
+        save(); return true;
+      }
+      case 'geh': if (folien(data).includes(b.dataset.f)) { V.f = b.dataset.f; api.render(); } return true;
+      case 'aus': setPath(data, b.dataset.p, getPath(data, b.dataset.p) === false ? undefined : false); save(); return true;
       case 'tog': setPath(data, b.dataset.p, getPath(data, b.dataset.p) ? undefined : true); save(); return true;
       case 'frist': setPath(data, 'gs.saFrist', getPath(data, 'gs.saFrist') === false ? undefined : false); save(); return true;
       case 'schluss': setPath(data, 'prog.schluss', getPath(data, 'prog.schluss') === false ? undefined : false); save(); return true;
@@ -1034,6 +1384,7 @@
     vg: { personen: vgPersonen, antworten: vgAntworten },
     /* Eigene Gliederung für den Vorgang: Teile, Überschrift, Text mit und ohne Überschrift; slot = Teil gehört an die Stelle dieses Abschnitts */
     gliederung: { keys: ABSCHNITTE.map(a => a[0]), slot: { ein: 'eintreffen' }, titel, abschnitt, rumpf: (d, k) => TEXTE[k](d) || '', setNr },
-    core: { eintreffen, opferText, taeterText, prognoseText, sonstText, abschnitt, paket, offen, P, PROG, VERH, kinderText, weitereText, tatort, oertlichkeit, migrate, nimmt, adrOf, wOf, kinderOf, famOf, zusammen, vgPersonen, vgAntworten }
+    core: { eintreffen, opferText, taeterText, prognoseText, sonstText, abschnitt, paket, offen, P, VERH, kinderText, weitereText, tatort, oertlichkeit, migrate, nimmt, adrOf, wOf, kinderOf, famOf, zusammen, vgPersonen, vgAntworten,
+      PG: { NAEHE: PG_NAEHE, VOR: PG_VOR, TAT: PG_TAT, PERS: PG_PERS, OPF: PG_OPF, UG: PG_UG, EH: PG_EH, SY: PG_SY, FOLIEN: PG_FOLIEN }, naeheText, vorText, gewaltText, rauschText, gsLageText, begruendung, faktoren, vorschlaege, widersprueche, lueckenPg }
   });
 })(typeof window !== 'undefined' ? window : globalThis);

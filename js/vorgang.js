@@ -69,10 +69,10 @@
     fz: { pos: 0.5, gibt: ['fahrzeuge'], nimmt: ['art', 'leute', 'nutzung', 'beschreibungen'], vorschlag: ['leute', 'beschreibungen'], zusatz: true },
     anzeige: { pos: 1, gibt: ['kraefte', 'ort', 'datum'], nimmt: [], kopf: true },
     eintreffen: { pos: 2, gibt: ['personen', 'art', 'plaetze', 'antworten'], nimmt: ['namen'], nr: true },
-    sch: { pos: 3, gibt: ['namen', 'art', 'nutzung', 'antworten'], nimmt: ['kraefte', 'personen', 'art', 'beschreibungen', 'fahrzeuge', 'antworten'], nr: true },
+    sch: { pos: 3, gibt: ['namen', 'art', 'nutzung', 'antworten', 'einfluss'], nimmt: ['kraefte', 'personen', 'art', 'beschreibungen', 'fahrzeuge', 'antworten'], nr: true },
     // Häusliche Gewalt: führt die Beteiligten selbst (mit Kindern) und gibt sie weiter; Verletzungen und Strafantrag der
     // geschädigten Person stehen dort, wo sie zuerst beantwortet wurden (antworten) – nie doppelt
-    hgv: { pos: 4, gibt: ['personen', 'art', 'antworten'], nimmt: ['kraefte', 'ort', 'leute', 'plaetze', 'antworten'] },
+    hgv: { pos: 4, gibt: ['personen', 'art', 'antworten'], nimmt: ['kraefte', 'ort', 'leute', 'plaetze', 'antworten', 'einfluss'] },
     unfallort: { pos: 5, gibt: [], nimmt: ['datum'], kopf: true },
     blutprobe: { pos: 6, gibt: [], nimmt: ['kraefte', 'datum', 'leute'] },
     psychkg: { pos: 7, gibt: [], nimmt: ['kraefte', 'datum', 'leute', 'ort'], vorschlag: ['ort'] },
@@ -115,6 +115,9 @@
     personen: { l: 'Personen', alle: 'name', lesen: (data, t) => (t && t.m.vg && typeof t.m.vg.personen === 'function' ? t.m.vg.personen(data) : arr(data && data.personen)).filter(p => p && has(p.pid)).map(p => ({ pid: p.pid, rolle: p.rolle, ub: p.ub, g: p.g, nachname: p.nachname, vorname: p.vorname, verl: p.verl })), leer: () => false },
     /* Wer schon beantwortet hat, ob eine Person verletzt war oder Strafantrag stellte – damit es nur dort gefragt wird und im
        Text steht, wo es zuerst beantwortet wurde: [{ k: Namensschlüssel, verl, sa, aus }] */
+    /* Hinweise auf Alkohol oder Drogen aus den Schilderungen (mit Atemalkoholwert und Ergebnis des Drogenvortests) – für die
+       Gefahrenprognose der Häuslichen Gewalt: [{ k: Namensschlüssel, alk, drog, aat: '0,52', stoffe: ['thc', …] }] */
+    einfluss: { l: '', alle: 'liste', lesen: data => arr(data && data.personen).filter(p => p && has(p.nachname) && arr(p.ein).some(k => k === 'alk' || k === 'drog')).map(p => ({ k: nKey(p), alk: arr(p.ein).includes('alk'), drog: arr(p.ein).includes('drog'), aat: p.aat && p.aat.st === 'ok' && has(p.aat.wert) ? str(p.aat.wert) : '', stoffe: p.dt && p.dt.st === 'ok' && p.dt.erg === 'pos' ? arr(p.dt.stoffe) : [] })), leer: v => !v.length },
     antworten: { l: '', alle: 'liste', lesen: (data, t) => (t && t.m.vg && typeof t.m.vg.antworten === 'function' ? t.m.vg.antworten(data) : arr(data && data.personen).filter(p => p && has(p.nachname)).map(p => ({ k: nKey(p), verl: ['nein', 'schmerz', 'ja'].includes(p.verl), sa: !!p.sa }))).filter(a => a && (a.verl || a.sa)), leer: v => !v.length },
     art: { l: '', lesen: data => (data && data.art) || '', leer: v => !v }, // kommt mit den Personen, steht nicht eigens im Hinweis
     // Personenbeschreibungen (Zusatzbaustein): in den Schilderungen bei der Person übernehmbar, die sie abgegeben hat
