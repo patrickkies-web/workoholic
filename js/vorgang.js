@@ -68,9 +68,11 @@
     pb: { pos: 0, gibt: ['beschreibungen'], nimmt: ['art', 'leute', 'nutzung', 'fahrzeuge'], vorschlag: ['leute', 'fahrzeuge'], zusatz: true },
     fz: { pos: 0.5, gibt: ['fahrzeuge'], nimmt: ['art', 'leute', 'nutzung', 'beschreibungen'], vorschlag: ['leute', 'beschreibungen'], zusatz: true },
     anzeige: { pos: 1, gibt: ['kraefte', 'ort', 'datum'], nimmt: [], kopf: true },
-    eintreffen: { pos: 2, gibt: ['personen', 'art', 'plaetze'], nimmt: ['namen'], nr: true },
-    sch: { pos: 3, gibt: ['namen', 'art', 'nutzung'], nimmt: ['kraefte', 'personen', 'art', 'beschreibungen', 'fahrzeuge'], nr: true },
-    hgv: { pos: 4, gibt: [], nimmt: ['kraefte', 'ort', 'personen', 'plaetze'] },
+    eintreffen: { pos: 2, gibt: ['personen', 'art', 'plaetze', 'antworten'], nimmt: ['namen'], nr: true },
+    sch: { pos: 3, gibt: ['namen', 'art', 'nutzung', 'antworten'], nimmt: ['kraefte', 'personen', 'art', 'beschreibungen', 'fahrzeuge', 'antworten'], nr: true },
+    // Häusliche Gewalt: führt die Beteiligten selbst (mit Kindern) und gibt sie weiter; Verletzungen und Strafantrag der
+    // geschädigten Person stehen dort, wo sie zuerst beantwortet wurden (antworten) – nie doppelt
+    hgv: { pos: 4, gibt: ['personen', 'art', 'antworten'], nimmt: ['kraefte', 'ort', 'leute', 'plaetze', 'antworten'] },
     unfallort: { pos: 5, gibt: [], nimmt: ['datum'], kopf: true },
     blutprobe: { pos: 6, gibt: [], nimmt: ['kraefte', 'datum', 'leute'] },
     psychkg: { pos: 7, gibt: [], nimmt: ['kraefte', 'datum', 'leute', 'ort'], vorschlag: ['ort'] },
@@ -107,8 +109,13 @@
     }, leer: v => !v },
     datum: { l: 'Datum', lesen: data => str(get(data, 'einsatz.datum')), leer: v => !v },
     // Einsatzörtlichkeit in der Form, wie Folgeabschnitte sie schreiben: „Am Bach 36“ und „33829 Borgholzhausen“
-    ort: { l: 'Anschrift', lesen: data => { const o = (data && data.ort) || {}; const strasse = [str(o.strasse), str(o.hausnr)].filter(Boolean).join(' '), plz = [str(o.plz), str(o.ort)].filter(Boolean).join(' '); return has(o.strasse) || has(o.ort) ? { str: strasse, plz } : null; }, leer: v => !v },
-    personen: { l: 'Personen', lesen: data => arr(data && data.personen).filter(p => p && has(p.pid)).map(p => ({ pid: p.pid, rolle: p.rolle, ub: p.ub, g: p.g, nachname: p.nachname, vorname: p.vorname, verl: p.verl })), leer: () => false },
+    ort: { l: 'Anschrift', lesen: data => { const o = (data && data.ort) || {}; const strasse = [str(o.strasse), str(o.hausnr)].filter(Boolean).join(' '), plz = [str(o.plz), str(o.ort)].filter(Boolean).join(' '); return has(o.strasse) || has(o.ort) ? { str: strasse, plz, adr: { strasse: str(o.strasse), hausnr: str(o.hausnr), plz: str(o.plz), ort: str(o.ort), ortsteil: str(o.ortsteil) } } : null; }, leer: v => !v },
+    /* Personen eines Abschnitts (Eintreffsituation: data.personen; Häusliche Gewalt: m.vg.personen). alle: aus allen
+       Abschnitten, die Personen führen – die Eintreffsituation zuerst; wer dort schon steht (gleicher Name), kommt nicht doppelt */
+    personen: { l: 'Personen', alle: 'name', lesen: (data, t) => (t && t.m.vg && typeof t.m.vg.personen === 'function' ? t.m.vg.personen(data) : arr(data && data.personen)).filter(p => p && has(p.pid)).map(p => ({ pid: p.pid, rolle: p.rolle, ub: p.ub, g: p.g, nachname: p.nachname, vorname: p.vorname, verl: p.verl })), leer: () => false },
+    /* Wer schon beantwortet hat, ob eine Person verletzt war oder Strafantrag stellte – damit es nur dort gefragt wird und im
+       Text steht, wo es zuerst beantwortet wurde: [{ k: Namensschlüssel, verl, sa, aus }] */
+    antworten: { l: '', alle: 'liste', lesen: (data, t) => (t && t.m.vg && typeof t.m.vg.antworten === 'function' ? t.m.vg.antworten(data) : arr(data && data.personen).filter(p => p && has(p.nachname)).map(p => ({ k: nKey(p), verl: ['nein', 'schmerz', 'ja'].includes(p.verl), sa: !!p.sa }))).filter(a => a && (a.verl || a.sa)), leer: v => !v.length },
     art: { l: '', lesen: data => (data && data.art) || '', leer: v => !v }, // kommt mit den Personen, steht nicht eigens im Hinweis
     // Personenbeschreibungen (Zusatzbaustein): in den Schilderungen bei der Person übernehmbar, die sie abgegeben hat
     beschreibungen: { l: 'Personenbeschreibungen', lesen: data => arr(data && data.pb).filter(b => b && typeof b === 'object' && has(b.id)).map(b => ({ id: b.id, von: str(b.von), d: JSON.parse(JSON.stringify(b)) })), leer: v => !v.length },
@@ -160,9 +167,24 @@
         continue;
       }
       const K = KONTEXT[kind];
-      const src = T.find(t => t.id !== doc.id && t.cfg.gibt.includes(kind) && !K.leer(K.lesen(t.doc.data)));
+      if (K.alle) { // aus allen Abschnitten, die es geben – nicht nur aus dem ersten
+        const Q = T.filter(t => t.id !== doc.id && t.cfg.gibt.includes(kind)), L = [], seen = new Set();
+        for (const t of Q) for (const x of K.lesen(t.doc.data, t)) {
+          if (K.alle === 'name') { const nk = has(x.nachname) ? nKey(x) : ''; if (nk && seen.has(nk)) continue; if (nk) seen.add(nk); }
+          L.push(K.alle === 'liste' ? { ...x, aus: t.m.short || t.m.name } : x);
+        }
+        const src = Q.find(t => !K.leer(K.lesen(t.doc.data, t))) || Q[0];
+        if (!src || (K.alle === 'liste' && !L.length)) continue;
+        // Herkunft: alle Abschnitte, aus denen etwas kommt („Eintreffsituation“ bzw. „Eintreffsituation und Häusliche Gewalt“)
+        const von = Q.filter(t => K.lesen(t.doc.data, t).length).map(t => t.m.name);
+        ctx[kind] = L; ctx[kind + 'Aus'] = von.length > 1 ? von.slice(0, -1).join(', ') + ' und ' + von[von.length - 1] : src.m.name;
+        if (!K.l || (cfg.vorschlag || []).includes(kind)) continue;
+        for (const n of [...new Set(Q.filter(t => !K.leer(K.lesen(t.doc.data, t))).map(t => t.m.short || t.m.name))]) { const q = ctx.quellen.find(x => x[1] === n); if (q) q[0] += ', ' + K.l; else ctx.quellen.push([K.l, n]); }
+        continue;
+      }
+      const src = T.find(t => t.id !== doc.id && t.cfg.gibt.includes(kind) && !K.leer(K.lesen(t.doc.data, t)));
       if (!src) continue;
-      ctx[kind] = K.lesen(src.doc.data); ctx[kind + 'Aus'] = src.m.name;
+      ctx[kind] = K.lesen(src.doc.data, src); ctx[kind + 'Aus'] = src.m.name;
       if (!K.l) continue;
       if ((cfg.vorschlag || []).includes(kind)) continue; // nur als Vorschlag angeboten – steht nicht unter „übernimmt“
       const n = src.m.short || src.m.name, q = ctx.quellen.find(x => x[1] === n);
@@ -201,6 +223,8 @@
     };
     const T = teile(data).filter(t => !doc || t.id !== doc.id), n = t => t.m.short || t.m.name;
     for (const t of T) if (t.doc.type === 'eintreffen') for (const p of arr(t.doc.data.personen)) if (p && has(p.pid)) add(`${t.id}:${p.pid}`, p, n(t));
+    // Abschnitte, die ihre Beteiligten selbst führen (Häusliche Gewalt); übernommene ergänzen nur
+    for (const t of T) if (t.m.vg && typeof t.m.vg.personen === 'function') for (const p of t.m.vg.personen(t.doc.data)) if (p && has(p.pid)) add(`${t.id}:${p.pid}`, p, n(t), !!p.ref);
     for (const t of T) if (t.doc.type === 'sch') for (const p of arr(t.doc.data.personen)) if (p && !p.ref) { const alt = `${t.id}:${nKey(p)}`; add(has(p.sid) ? `${t.id}:s.${p.sid}` : alt, p, n(t), false, alt); }
     for (const t of T) {
       const pf = t.m.vg && t.m.vg.person; if (!pf) continue;

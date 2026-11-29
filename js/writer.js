@@ -59,6 +59,9 @@
     /* Folien-Rahmen: überall derselbe Kopf und Fuß; danach = wohin es nach dem fertigen Abschnitt geht; fein = leise Zeile am Ende */
     kopf: o => kopf(d, o), fuss, danach: () => danach(d), fein: o => fein(d, o),
     open: id => open(id), create: (type, preset) => createDoc(type, preset), touch: x => { if (x) W().touch(x, false); },
+    /* Ein Formularfeld wie im Schreibbereich (z. B. die Anschrift mit Straßenvorschlägen wie in „Allgemeines“) – Eingaben
+       laufen über die gewohnte Behandlung (data-k, data-set) und landen in d.data unter f.k */
+    feld: f => fieldHtml(f, d.data),
     removeDocs: ids => { const snap = W().snapshot(); for (const id of ids) W().remove(id); return snap; }
   });
   /** Zurück: aus einem Abschnitt in seinen Vorgang, sonst in die Vorgangsliste. */

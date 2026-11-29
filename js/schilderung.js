@@ -542,7 +542,7 @@
    */
   function verletzungText(data, i, pron = false) {
     const p = arr(data.personen)[i] || {};
-    if (p.ref) return ''; // aus der Eintreffsituation übernommen: Verletzungen stehen dort, nicht doppelt
+    if (p.ref && !hgRef(p)) return ''; // aus der Eintreffsituation übernommen: Verletzungen stehen dort, nicht doppelt
     if (!['nein', 'schmerz', 'ja'].includes(p.verl)) return '';
     const pr = PR(p), wer = pron ? pr.Er : cap(werVon(data, i)), vt = str(p.verlText).replace(/[.]+$/, '');
     const t = [];
@@ -705,7 +705,7 @@
     if (!(RO(p) || {}).ohneBel && !(p.bel && has(p.bel.name))) m.push('belehrt durch');
     if (!p.keine && !arr(p.gegen).length) m.push('gegenüber');
     if (!p.keine && !has(p.text)) m.push('Schilderung');
-    if (!p.ref) m.push(...verlFehlt(p));
+    if (!p.ref || hgRef(p)) m.push(...verlFehlt(p));
     if (p.spr === 'kein' && !arr(p.sprMittel).length && !has(p.sprAndere)) m.push('Verständigung');
     const e = einOf(p);
     if (e.length) {
@@ -765,6 +765,11 @@
     if (ordnen(data)) ch = true;
     if (pbNach(data, ctx)) ch = true;
     const set = (o, k, v) => { if (gleich(o[k], v)) return; if (v === undefined || v === null || v === '') delete o[k]; else o[k] = v; ch = true; }; // gleich(): der Tresor sortiert die Schlüssel – sonst gälte nach jedem Laden alles als geändert
+    /* Was andere Abschnitte schon beantwortet haben (z. B. die Häusliche Gewalt: Verletzungen und Strafantrag der geschädigten
+       Person) – hier dann nicht noch einmal fragen und nicht doppelt schreiben: data.ext = { verl: {Name: Abschnitt}, sa: … } */
+    const A = arr(ctx && ctx.antworten), ext = {};
+    for (const a of A) for (const k of ['verl', 'sa']) if (a && a[k] && a.k) { ext[k] = ext[k] || {}; if (!ext[k][a.k]) ext[k][a.k] = a.aus || 'einem anderen Abschnitt'; }
+    set(data, 'ext', Object.keys(ext).length ? ext : undefined);
     const src = ctx && Array.isArray(ctx.personen) ? ctx.personen.filter(q => q && q.pid) : null;
     if (!src) {
       for (const p of arr(data.personen)) if (p && p.ref) { delete p.ref; ch = true; }
@@ -802,6 +807,13 @@
     }
     return ch;
   }
+  /** Namensschlüssel wie im Vorgang (Vorname|Nachname, klein). */
+  const pKey = p => `${str(p && p.vorname)}|${str(p && p.nachname)}`.toLocaleLowerCase('de').replace(/\s+/g, ' ');
+  /** Übernommen aus der Häuslichen Gewalt (nicht aus der Eintreffsituation) – dort stehen Verletzungen nur bei der geschädigten Person. */
+  const hgRef = p => !!(p && p.ref && String(p.ref).startsWith('hg-'));
+  /** In welchem anderen Abschnitt die Verletzungen bzw. der Strafantrag dieser Person schon stehen ('' = nirgends). */
+  const verlWo = (data, p) => (p && !['nein', 'schmerz', 'ja'].includes(p.verl) && data && data.ext && data.ext.verl && data.ext.verl[pKey(p)]) || '';
+  const saWo = (data, p) => (p && !p.sa && data && data.ext && data.ext.sa && data.ext.sa[pKey(p)]) || '';
   /** Kontext nur, wenn ein anderer Abschnitt des Vorgangs Personen führt. */
   const ctxOf = api => { const c = api && typeof api.ctx === 'function' ? api.ctx() : null; return c && Array.isArray(c.personen) ? c : null; };
   const ctxName = q => [herrFrau(q), str(q.vorname), str(q.nachname)].filter(Boolean).join(' ') || '[Name offen]';
@@ -905,15 +917,20 @@
     const r = RO(p), e = einOf(p);
     const pb = o.pb && !p.keine ? ['pb'] : [];
     // Steht im Abschnitt einer anderen Person (gemeinsam belehrt und befragt): Belehrung, Gegenüber und Schilderung stehen dort
-    if (o.mit) return [...(link ? [] : ['wer', 'verl']), 'bel', ...pb, ...(p.rolle === 'gs' ? ['sa'] : []), 'ok'];
+    const wer = link ? [] : ['wer'], verl = o.verlDort ?? link ? [] : ['verl'], sa = p.rolle === 'gs' && !o.saDort ? ['sa'] : [];
+    if (o.mit) return [...wer, ...verl, 'bel', ...pb, ...sa, 'ok'];
     // Führt einen gemeinsamen Abschnitt: Hinweise auf Alkohol oder Drogen gibt es dort nicht (sonst einzeln befragen)
     const ein = o.fuehrt ? [] : ['ein', ...(e.length ? ['wahr', 'wahr2', 'folge', ...(e.includes('alk') ? ['aat'] : []), ...(e.includes('drog') ? ['dt'] : [])] : [])];
-    return [...(link ? [] : ['wer', 'verl']), 'bel', ...(r && r.tat ? ['vw'] : []), ...ein, 'geg', ...(p.keine ? [] : ['text']), ...pb, ...(p.rolle === 'gs' ? ['sa'] : []), 'ok'];
+    return [...wer, ...verl, 'bel', ...(r && r.tat ? ['vw'] : []), ...ein, 'geg', ...(p.keine ? [] : ['text']), ...pb, ...sa, 'ok'];
   }
   /** Personen- und Fahrzeugbeschreibungen, die der Vorgang zum Übernehmen anbietet: [{ id, von, d, K }] (K = Art, siehe BESCHR). */
   const pbAngebot = api => { const c = api && typeof api.ctx === 'function' ? api.ctx() : null; return BESCHR.flatMap(K => arr(c && c[K.ctx]).map(b => ({ ...b, K }))); };
   /** Folien der Person i – mit allem, was der Vorgang und die anderen Personen daran ändern. */
-  const folienVon = (api, data, i) => { const p = arr(data.personen)[i] || {}; return pFolien(p, !!(p.ref && ctxOf(api)), { pb: pbAngebot(api).length > 0, mit: gehoertZu(data, i) >= 0, fuehrt: fuehrt(data, i).length > 0 }); };
+  const folienVon = (api, data, i) => {
+    const p = arr(data.personen)[i] || {}, link = !!(p.ref && ctxOf(api));
+    // Verletzungen: entfallen bei Personen aus der Eintreffsituation (dort erfasst) und wenn ein anderer Abschnitt sie schon hat
+    return pFolien(p, link, { pb: pbAngebot(api).length > 0, mit: gehoertZu(data, i) >= 0, fuehrt: fuehrt(data, i).length > 0, verlDort: (link && !hgRef(p)) || !!verlWo(data, p), saDort: !!saWo(data, p) });
+  };
   /** Wie die Person in einer Überschrift heißt: „Herr Hollj“, solange der Name fehlt „die Person“. */
   const herrName = p => (has(p.nachname) && (p.g === 'm' || p.g === 'w') ? `${p.g === 'm' ? 'Herr' : 'Frau'} ${str(p.nachname)}` : has(p.nachname) ? str(p.nachname) : 'die Person');
   /** Dieselbe Person im Dativ: „mit Herrn Hollj“, „bei Frau Meier“. */
@@ -948,8 +965,9 @@
       if (zuI >= 0) meta.splice(1, 1, 'gemeinsam mit ' + herrDat(P[zuI])); // Belehrung und Schilderung stehen dort
       else if (fuehrt(data, i).length) meta.push('gemeinsam mit ' + joinUnd(fuehrt(data, i).map(j => herrDat(P[j]))));
       if (arr(p.pb).length || arr(p.fz).length) meta.push(arr(p.fz).length ? (arr(p.pb).length ? 'mit Personen- und Fahrzeugbeschreibung' : 'mit Fahrzeugbeschreibung') : 'mit Personenbeschreibung');
-      if (!p.ref && (p.verl === 'ja' || p.verl === 'schmerz')) meta.push(p.verl === 'ja' ? 'verletzt' : 'Schmerzen');
+      if ((!p.ref || hgRef(p)) && (p.verl === 'ja' || p.verl === 'schmerz')) meta.push(p.verl === 'ja' ? 'verletzt' : 'Schmerzen');
       if (p.rolle === 'gs' && p.sa) meta.push({ ja: 'Strafantrag gestellt', vorbehalt: 'Strafantrag vorbehalten', nein: 'kein Strafantrag' }[p.sa]);
+      else if (p.rolle === 'gs' && saWo(data, p)) meta.push(`Strafantrag steht in „${saWo(data, p)}“`);
       if (p.keine) meta.push(keineLabel(p).replace(/^Macht /, '').replace(/^Verweigert das Zeugnis.*/, 'verweigert das Zeugnis'));
       return `<li class="sd-item"><div class="sd-row"><button type="button" class="sd-card" data-sd="edit" data-i="${i}"><span class="sd-n mono">${i + 1}</span><span class="sd-main"><b>${esc(heading1(data, i))}</b><small>${esc(meta.join(' · '))}${snip ? ` · „${esc(snip.slice(0, 80))}${snip.length > 80 ? '…' : ''}“` : ''}</small></span><span class="pill ${p.fertig ? 'pill-lime' : 'pill-quiet'}">${p.fertig ? 'Fertig' : 'Entwurf'}</span></button>${P.length > 1 ? `<button type="button" class="sd-up" data-sd="up" data-i="${i}" aria-label="Nach oben"${i ? '' : ' disabled'}>${ICON_UP}</button>` : ''}</div></li>`;
     }).join('');
@@ -1497,6 +1515,6 @@
     screen: { open, render, mounted, click, input, change, keydown, submit, key },
     kontext: { nimmt },
     ui: { verletzungHtml },
-    core: { ROLLEN, ROLLE, ARTEN, rollenFor, rolleChip, rolleLabel, rolleArt, werVon, werDat, ubNr, nextUb, eff, PR, herrFrau, verlFehlt, nachname, offName, DGRADE, nameOf, kuerzel, heading, heading1, einleitung, einleitungGem, gegenText, block, blockVon, paket, fuehrt, gehoertZu, koepfe, gemFaehig, ordnen, getrenntText, pbTexte, pFolien, fehltIn, nimmt, spracheText, einflussText, belehrungSatz, vorText, strafantragText, verletzungText, WAHR, TV, FAKT, fehlt, cleanNr, canonRank, parseFree: (data, q, team = []) => parseFree({ team: () => team, docs: () => [] }, data, q), setRanks: m => { RANKS = new Map(Object.entries(m || {}).map(([k, v]) => [nameKey(k), v])); } }
+    core: { verletzungHtml, strafantragHtml, verlWo, saWo, hgRef, ROLLEN, ROLLE, ARTEN, rollenFor, rolleChip, rolleLabel, rolleArt, werVon, werDat, ubNr, nextUb, eff, PR, herrFrau, verlFehlt, nachname, offName, DGRADE, nameOf, kuerzel, heading, heading1, einleitung, einleitungGem, gegenText, block, blockVon, paket, fuehrt, gehoertZu, koepfe, gemFaehig, ordnen, getrenntText, pbTexte, pFolien, fehltIn, nimmt, spracheText, einflussText, belehrungSatz, vorText, strafantragText, verletzungText, WAHR, TV, FAKT, fehlt, cleanNr, canonRank, parseFree: (data, q, team = []) => parseFree({ team: () => team, docs: () => [] }, data, q), setRanks: m => { RANKS = new Map(Object.entries(m || {}).map(([k, v]) => [nameKey(k), v])); } }
   });
 })(typeof window !== 'undefined' ? window : globalThis);
