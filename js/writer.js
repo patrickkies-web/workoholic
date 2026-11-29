@@ -81,6 +81,49 @@
     open(vg.id);
     W().toast('Vorgang angelegt – jetzt weitere Abschnitte antippen.');
   }
+  /**
+   * Personen- oder Fahrzeugbeschreibung aus einem Schritt heraus aufnehmen (z. B. bei einer Zeugin der Unfallflucht): Der
+   * Vorgangsteil wird – falls nötig – zum Vorgang, der Zusatzbaustein reiht sich dort ein und öffnet sich.
+   *   o.von  wer beschreibt – dann entsteht eine neue Beschreibung mit diesem Namen (hat die Person schon eine, öffnet die)
+   *   o.an   Pfad der Liste von Kennungen, in die die neue Beschreibung eingetragen wird – so steht sie gleich bei der Person
+   * „Weiter“ im Zusatzbaustein führt zurück, und zwar an dieselbe Stelle (data.wzur = Kennung des Schritts).
+   */
+  function zusatzAuf(type, o = {}) {
+    const d = doc(), m = mod(d);
+    if (!d || !m || !VG || !VG.MATRIX[d.type] || !MODULES[type] || !VG.MATRIX[type]) return;
+    let vg = vgOf(d), neuVg = false;
+    if (!vg) {
+      vg = createDoc('vorgang', { einsatz: JSON.parse(JSON.stringify((d.data && d.data.einsatz) || {})) });
+      if (!vg) { W().toast('Vorgang konnte nicht angelegt werden.'); return; }
+      vg.data.teile = [{ id: d.id }]; neuVg = true;
+    }
+    const t = VG.teile(vg.data).find(x => x.doc.type === type);
+    const nd = t ? t.doc : VG.addTeil({ d: vg, create: (ty, pre) => createDoc(ty, pre) }, type);
+    if (!nd) { W().toast('Baustein konnte nicht angelegt werden.'); return; }
+    if (!nd.data || typeof nd.data !== 'object') nd.data = {};
+    // Die Art (Verkehr) gleich mitgeben – sonst legt die Beschreibung ihre Bezeichnung („Täter“) fest, bevor sie die Art kennt
+    const kx = VG.kontext(vg.data, nd); if (kx.art && !nd.data.art) nd.data.art = kx.art;
+    const feld = type === 'fz' ? 'fz' : 'pb';
+    const L = Array.isArray(nd.data[feld]) ? nd.data[feld] : (nd.data[feld] = []);
+    const bei = has(o.an) ? (Array.isArray(getP(d.data, o.an)) ? getP(d.data, o.an) : []) : [];
+    const schon = bei.find(id => L.some(x => x && x.id === id));
+    if (schon) nd.data.auf = schon;
+    else if (has(o.von) || has(o.an)) {
+      let id; do { id = (feld === 'fz' ? 'f' : 'b') + Math.random().toString(36).slice(2, 8); } while (L.some(x => x && x.id === id));
+      const b = { id }; if (has(o.von)) b.von = String(o.von).trim();
+      const vorn = L.find(x => x && x.form); if (vorn) b.form = vorn.form; // dieselbe Darstellung wie die übrigen
+      L.push(b); nd.data.auf = id;
+      if (has(o.an)) setP(d.data, o.an, [...bei, id]);
+    }
+    if (nd.status === 'fertig') nd.status = 'entwurf';
+    const st = visibleSteps(m, d.data)[U.step]; if (st) d.data.wzur = st.id;
+    vg.title = (window.WVorgang.title(vg.data) || '').slice(0, 120);
+    W().touch(d, true); W().touch(nd, true); W().touch(vg, true);
+    syncVorgang(vg);
+    open(nd.id);
+    const n = MODULES[type].short || MODULES[type].name;
+    W().toast(neuVg ? `${n} – danach geht es zurück zur ${m.id === 'vuf' ? 'Unfallflucht' : m.short || m.name}` : n);
+  }
   /** Vorgang abgleichen (Nummern, Kontext aus anderen Abschnitten) und alles Geänderte speichern. */
   function syncVorgang(vg) {
     if (!VG || !vg) return;
@@ -140,7 +183,7 @@
   }
   /** Leise Zeile am Ende einer Abschluss-Folie: seltene Dinge (anfügen, Datei, löschen) – weg von „Zurück / Weiter“. */
   function fein(d, o = {}) {
-    const frei = VG && d.type !== 'vorgang' && VG.MATRIX[d.type] && !vgOf(d);
+    const frei = VG && d.type !== 'vorgang' && VG.MATRIX[d.type] && !VG.MATRIX[d.type].einzeln && !vgOf(d);
     return `<div class="fo-fein">${frei ? '<button type="button" class="link" data-w="combine">+ Weitere Abschnitte anfügen</button>' : ''}${o.mehr || ''}<button type="button" class="link danger" data-w="delete">${d.type === 'vorgang' ? 'Vorgang löschen' : vgOf(d) ? 'Abschnitt löschen' : 'Löschen'}</button></div>`;
   }
   /* Folienwechsel → an den Anfang. Dieselbe Folie neu gezeichnet → die angetippte Frage bleibt, wo sie war. */
@@ -283,6 +326,13 @@
         const m = mod(doc()); const txt = m && typeof m[f.fn] === 'function' ? m[f.fn](d) : '';
         return `<div class="w-q full w-out"><div class="w-out-h"><span class="w-lbl">${esc(R(f.l, d, item) || 'Text')}</span><button type="button" class="btn btn-light btn-sm" data-copy-out="${esc(f.fn)}">Kopieren</button></div>${f.h ? `<p class="w-hint">${esc(R(f.h, d, item))}</p>` : ''}<pre class="w-out-t" data-fn="${esc(f.fn)}">${esc(txt || '– noch nichts erfasst –')}</pre></div>`;
       }
+      /* Zusatzbaustein aus dem Schritt heraus aufnehmen (Personen- oder Fahrzeugbeschreibung): o = [[Typ, Beschriftung, Zusatz?,
+         { von: wer beschreibt, an: Pfad der Liste, in die die neue Beschreibung eingetragen wird }?]] – siehe zusatzAuf() */
+      case 'aktion': {
+        const o = (R(f.o, d, item, base) || []).filter(x => x && MODULES[x[0]]);
+        if (!o.length) return '';
+        return `<div class="w-q full w-preset w-aktion" data-q="${esc((base || '') + '~akt~' + (f.qid || ''))}">${f.l ? `<span class="w-lbl">${esc(R(f.l, d, item))}</span>` : ''}<div class="w-pre-row">${o.map(([typ, lab, sub, x]) => `<button type="button" class="w-pre${x && x.da ? ' on' : ''}" data-w="zusatz" data-v="${esc(typ)}"${x && has(x.von) ? ` data-von="${esc(x.von)}"` : ''}${x && has(x.an) ? ` data-an="${esc(x.an)}"` : ''}><b>${esc(lab)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`).join('')}</div>${f.h ? `<p class="w-hint">${esc(R(f.h, d, item))}</p>` : ''}</div>`;
+      }
       /* Eigenes Bedienelement eines Moduls (z. B. Zeichenfläche); das Modul füllt es über m.mount(el, k, data, api) */
       case 'custom': return `<div class="w-q full w-custom" data-custom="${esc(f.k)}"></div>`;
       /* Zwischentitel: gliedert einen Schritt in Abschnitte (keine Antwort, kein Datenfeld) */
@@ -293,10 +343,13 @@
       }
       case 'choice': return `${Q}${L()}<div class="w-chips" role="group">${R(f.o, d, item).map(([val, lab]) => `<button type="button" class="chip" data-set="${esc(k)}" data-v="${esc(val)}" aria-pressed="${String(v === val)}">${esc(lab)}</button>`).join('')}</div></div>`;
       case 'multi': {
-        const a = Array.isArray(v) ? v : [], opts = R(f.o, d, item);
+        const a = Array.isArray(v) ? v : [], opts = R(f.o, d, item, base) || [];
+        if (!opts.length) return '';
         // Welche Werte fliegen raus, wenn dieser gewählt wird? excl: [['keine', '*'], ['trocken', 'nass']]
         const weg = val => (f.excl || []).flatMap(([x, y]) => (y === '*' ? (val === x ? opts.map(o => o[0]).filter(o => o !== x) : [x]) : val === x ? [y] : val === y ? [x] : []));
-        return `${Q}${L()}<div class="w-chips" role="group">${opts.map(([val, lab]) => `<button type="button" class="chip" data-toggle="${esc(k)}" data-v="${esc(val)}"${weg(val).length ? ` data-x="${esc(weg(val).join(' '))}"` : ''}${f.max ? ` data-max="${f.max}"` : ''} aria-pressed="${String(a.includes(val))}">${esc(lab)}</button>`).join('')}</div></div>`;
+        // Mehrere Gruppen auf derselben Liste (f.qid): jede mit eigener Kennung – sonst springt die Seite beim Antippen zur ersten
+        const Qm = f.qid ? `<div class="w-q${half}${opts.some(o => a.includes(o[0])) ? ' ans' : ''}" data-q="${esc(k + '~' + f.qid)}">` : Q;
+        return `${Qm}${L()}<div class="w-chips" role="group">${opts.map(([val, lab]) => `<button type="button" class="chip" data-toggle="${esc(k)}" data-v="${esc(val)}"${weg(val).length ? ` data-x="${esc(weg(val).join(' '))}"` : ''}${f.max ? ` data-max="${f.max}"` : ''} aria-pressed="${String(a.includes(val))}">${esc(lab)}</button>`).join('')}</div></div>`;
       }
       case 'text': case 'area': {
         if (f.pre || f.t === 'area') return sentenceHtml(f, k, v, d, item, half, ans);
@@ -800,7 +853,13 @@
   function open(id, view) {
     const d = W().find(id); if (!d) return;
     U.id = id; U.view = view || (d.status === 'fertig' ? 'result' : 'wizard'); U.step = d.step || 0; U.tab = 'bericht';
-    const m0 = mod(d); if (m0 && m0.screen && m0.screen.open) m0.screen.open(d);
+    const m0 = mod(d);
+    // Zurück aus einem Zusatzbaustein (data.wzur, siehe zusatzAuf): an den Schritt, aus dem er geöffnet wurde
+    if (m0 && !m0.screen && d.data && typeof d.data.wzur === 'string') {
+      const i = visibleSteps(m0, d.data).findIndex(s => s.id === d.data.wzur);
+      delete d.data.wzur; W().touch(d, false);
+      if (i >= 0 && !view) { U.view = 'wizard'; U.step = i; }
+    } if (m0 && m0.screen && m0.screen.open) m0.screen.open(d);
     renderMain(); renderList();
     window.scrollTo({ top: 0 });
   }
@@ -1094,6 +1153,7 @@
         if (a === 'new') newDoc(b.dataset.mod);
         else if (a === 'list') toList();
         else if (a === 'combine') combine();
+        else if (a === 'zusatz') zusatzAuf(b.dataset.v, { von: b.dataset.von, an: b.dataset.an });
         else if (a === 'prev') go(-1);
         else if (a === 'next') { hintMissing(); go(1); }
         else if (a === 'finish') finish();

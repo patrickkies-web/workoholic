@@ -496,7 +496,71 @@
     return 'dunkel';
   }
 
-  root.WVUF_CORE = { get, str, has, num, cap, low, arr, endDot, quote, numWord, euro, joinList, fmtDate, fmtTime, when, period, PH, person, crewText, vehicle, vehicleG, FZ_ART, KAROSSERIE, SCHADEN, VERLAUF, MATERIAL, partAt, partText, slot, sent, VERH, verhOpt, verhNorm, verhText, verhFelder, verhSchnellwahl, lichtVorschlag };
+
+  /* ======================= Wahrnehmbarkeit des Unfalls ======================= */
+  /*
+   * Woran musste die Person am Steuer den Unfall bemerken? Je Hinweis:
+   *   k  Schlüssel · c Chip zum Antippen (ohne: kommt aus den Fragen der ausführlichen Maske) · g Gruppe:
+   *      hoer (zu hören) · sicht (zu sehen oder zu spüren) · reakt (Reaktion am Steuer) · danach · gegen (spricht eher dagegen)
+   *   s  'satz' = eigener Nebensatz („der Anstoß einen lauten Knall verursachte“) · 'tat' = Prädikat der Person am Steuer –
+   *      mehrere verbinden sich zu einem Satz mit ihr als Subjekt („der Fahrzeugführer anhielt, ausstieg und sich den Schaden ansah“)
+   *   n  Nebensatz im Präteritum · kj derselbe in indirekter Rede („angehalten habe“, „ausgestiegen sei“) – Listen werden aufgereiht
+   *   sp Verhalten, das zeigt, dass die Person den Unfall bemerkt hat: „Spätestens als er ausstieg …“ (Rang = Beweiskraft)
+   *   np dasselbe als Hauptwort, wenn es kein „spätestens“ gibt („Das sofortige Abbremsen zeigt …“)
+   * Die Reihenfolge der Liste ist die zeitliche Reihenfolge im Text. F = Formen der Person am Steuer (person()).
+   */
+  const BEMERKEN = [
+    { k: 'knall', c: 'Lauter Knall', g: 'hoer', s: 'satz', n: 'der Anstoß einen lauten Knall verursachte', kj: 'der Anstoß einen lauten Knall verursacht habe' },
+    { k: 'kratzen', c: 'Kratz- oder Schleifgeräusch', g: 'hoer', s: 'satz', n: 'beim Anstoß ein deutliches Kratz- bzw. Schleifgeräusch zu hören war', kj: 'beim Anstoß ein deutliches Kratz- bzw. Schleifgeräusch zu hören gewesen sei' },
+    { k: 'splitter', c: 'Teile splitterten, fielen ab', g: 'hoer', s: 'satz', n: 'beim Anstoß Teile hörbar absplitterten bzw. zu Boden fielen', kj: 'beim Anstoß Teile hörbar abgesplittert bzw. zu Boden gefallen seien' },
+    { k: 'alarm', c: 'Alarmanlage ging los', g: 'hoer', s: 'satz', n: 'die Alarmanlage des beschädigten Fahrzeugs auslöste', kj: 'die Alarmanlage des beschädigten Fahrzeugs ausgelöst habe' },
+    { k: 'deutlich', g: 'hoer', s: 'satz', n: 'der Anstoß deutlich wahrnehmbar war', kj: 'der Anstoß deutlich wahrnehmbar gewesen sei' },
+    { k: 'ruhig', c: 'Ruhige Umgebung', g: 'hoer', s: 'satz', n: 'es in der Umgebung ruhig war', kj: 'es in der Umgebung ruhig gewesen sei' },
+    { k: 'wackeln', c: 'Beschädigtes Fahrzeug wackelte', g: 'sicht', s: 'satz', n: 'das beschädigte Fahrzeug durch den Anstoß sichtbar ins Schaukeln geriet', kj: 'das beschädigte Fahrzeug durch den Anstoß sichtbar ins Schaukeln geraten sei' },
+    { k: 'ruck', c: 'Verursacherfahrzeug ruckte', g: 'sicht', s: 'satz', n: 'das Verursacherfahrzeug beim Anstoß sichtbar ruckte', kj: 'das Verursacherfahrzeug beim Anstoß sichtbar geruckt habe' },
+    { k: 'mehrfach', c: 'Mehrere Anstöße, Rangierversuche', g: 'sicht', s: 'satz', n: 'es zu mehreren Anstößen bzw. Rangierversuchen kam', kj: 'es zu mehreren Anstößen bzw. Rangierversuchen gekommen sei' },
+    { k: 'bremst', c: 'Bremste sofort', g: 'reakt', s: 'tat', n: 'unmittelbar nach dem Anstoß abbremste', kj: 'unmittelbar nach dem Anstoß abgebremst habe', np: 'das sofortige Abbremsen' },
+    { k: 'erschrocken', c: 'Reagierte erschrocken', g: 'reakt', s: 'tat', n: 'erschrocken reagierte', kj: 'erschrocken reagiert habe', np: 'die erschrockene Reaktion' },
+    { k: 'angehalten', c: 'Hielt an', g: 'reakt', s: 'tat', n: 'anhielt', kj: 'angehalten habe', sp: [1, F => `als ${F.er} anhielt`] },
+    { k: 'fenster', c: 'Fenster auf, sah hinaus', g: 'reakt', s: 'tat', n: ['das Fenster öffnete', 'hinaussah'], kj: ['das Fenster geöffnet habe', 'hinausgesehen habe'], sp: [3, F => `als ${F.er} das Fenster öffnete und hinaussah`] },
+    { k: 'umsehen', c: 'Sah zur Anstoßstelle', g: 'reakt', s: 'tat', n: 'sich zur Anstoßstelle umsah', kj: 'sich zur Anstoßstelle umgesehen habe', sp: [2, F => `als ${F.er} sich zur Anstoßstelle umsah`] },
+    { k: 'ausgestiegen', c: 'Stieg aus, sah sich den Schaden an', g: 'reakt', s: 'tat', n: ['anhielt', 'ausstieg', 'sich den Schaden ansah'], kj: ['angehalten habe', 'ausgestiegen sei', 'sich den Schaden angesehen habe'], sp: [6, F => `als ${F.er} ausstieg und sich den Schaden ansah`] },
+    { k: 'foto', c: 'Fotografierte den Schaden', g: 'reakt', s: 'tat', n: 'den Schaden fotografierte', kj: 'den Schaden fotografiert habe', sp: [7, F => `als ${F.er} den Schaden fotografierte`] },
+    { k: 'wischt', c: 'Wischte über die Stelle', g: 'reakt', s: 'tat', n: 'über die Schadensstelle wischte', kj: 'über die Schadensstelle gewischt habe', sp: [7, F => `als ${F.er} über die Schadensstelle wischte`] },
+    { k: 'eigenesFz', c: 'Sah sich das eigene Fahrzeug an', g: 'reakt', s: 'tat', n: 'das eigene Fahrzeug in Augenschein nahm', kj: 'das eigene Fahrzeug in Augenschein genommen habe', sp: [5, F => `als ${F.er} das eigene Fahrzeug in Augenschein nahm`] },
+    { k: 'beifahrer', c: 'Beifahrer sah nach', g: 'reakt', s: 'satz', n: 'eine mitfahrende Person ausstieg und nach dem Schaden sah', kj: 'eine mitfahrende Person ausgestiegen sei und nach dem Schaden gesehen habe', sp: [4, () => 'als die mitfahrende Person ausstieg und nach dem Schaden sah'] },
+    { k: 'beobachter', c: 'Sah sich nach Zeugen um', g: 'reakt', s: 'tat', n: 'sich nach möglichen Beobachtern umsah', kj: 'sich nach möglichen Beobachtern umgesehen habe', sp: [5, F => `als ${F.er} sich nach möglichen Beobachtern umsah`] },
+    { k: 'verweilt', g: 'reakt', s: 'tat', n: (F, e) => (e.min === 0 ? 'nur wenige Augenblicke vor Ort verblieb' : `noch ca. ${e.min} Minute${e.min === 1 ? '' : 'n'} vor Ort verblieb`), kj: (F, e) => (e.min === 0 ? 'nur wenige Augenblicke vor Ort verblieben sei' : `noch ca. ${e.min} Minute${e.min === 1 ? '' : 'n'} vor Ort verblieben sei`) },
+    { k: 'angesprochen', c: 'Angesprochen, angehupt, gerufen', g: 'reakt', s: 'tat', n: 'auf den Unfall angesprochen bzw. durch Hupen oder Rufen aufmerksam gemacht wurde', kj: 'auf den Unfall angesprochen bzw. durch Hupen oder Rufen aufmerksam gemacht worden sei', sp: [8, F => `als ${F.er} auf den Unfall aufmerksam gemacht wurde`] },
+    { k: 'aufgefordert', g: 'reakt', s: 'tat', n: (F, e) => `${e.von ? (/^(von|vom|durch)\s/i.test(e.von) ? e.von : 'durch ' + e.von) + ' ' : ''}aufgefordert wurde, am Unfallort zu bleiben, dem jedoch nicht nachkam`, kj: (F, e) => `${e.von ? (/^(von|vom|durch)\s/i.test(e.von) ? e.von : 'durch ' + e.von) + ' ' : ''}aufgefordert worden sei, am Unfallort zu bleiben, dem jedoch nicht nachgekommen sei`, sp: [9, F => `als ${F.er} aufgefordert wurde, am Unfallort zu bleiben`] },
+    { k: 'zettel', g: 'reakt', s: 'tat', n: (F, e) => `einen Zettel am beschädigten Fahrzeug hinterließ${e.text ? `, auf dem ${e.text} vermerkt war` : ''}`, kj: (F, e) => `einen Zettel am beschädigten Fahrzeug hinterlassen habe${e.text ? `, auf dem ${e.text} vermerkt gewesen sei` : ''}`, sp: [8, F => `als ${F.er} den Zettel hinterließ`] },
+    { k: 'umparken', c: 'Parkte um, setzte zurück', g: 'danach', s: 'tat', n: 'das Fahrzeug anschließend umparkte', kj: 'das Fahrzeug anschließend umgeparkt habe', sp: [4, F => `als ${F.er} das Fahrzeug umparkte`] },
+    { k: 'zuegig', c: 'Fuhr zügig davon', g: 'danach', s: 'tat', n: 'anschließend auffällig zügig davonfuhr', kj: 'anschließend auffällig zügig davongefahren sei' },
+    { k: 'weiter', g: 'danach', s: 'tat', n: 'nicht anhielt und die Fahrt unmittelbar fortsetzte', kj: 'nicht angehalten und die Fahrt unmittelbar fortgesetzt habe' },
+    { k: 'laut', c: 'Laute Umgebung', g: 'gegen', s: 'satz', n: 'es in der Umgebung laut war', kj: 'es in der Umgebung laut gewesen sei' },
+    { k: 'leicht', c: 'Nur leichte Berührung', g: 'gegen', s: 'satz', n: 'es sich nur um eine leichte Berührung handelte', kj: 'es sich nur um eine leichte Berührung gehandelt habe' },
+    { k: 'keineReakt', c: 'Keine Reaktion zu sehen', g: 'gegen', s: 'tat', n: 'keine Reaktion auf den Anstoß zeigte', kj: 'keine Reaktion auf den Anstoß gezeigt habe' },
+    { k: 'fraglich', g: 'gegen', s: 'satz', n: F => `fraglich war, ob ${F.nom} den Anstoß bemerkt hatte`, kj: F => `nicht sicher sei, ob ${F.nom} den Anstoß bemerkt habe` }
+  ];
+  const BEM = Object.fromEntries(BEMERKEN.map(b => [b.k, b]));
+  const BEM_GRUPPE = [['hoer', 'Zu hören'], ['sicht', 'Zu sehen oder zu spüren'], ['reakt', 'Reaktion am Steuer'], ['danach', 'Danach'], ['gegen', 'Spricht eher dagegen']];
+  /** Wörter in einer Aussage, die zu einem Hinweis passen – nur als Vorschlag zum Übernehmen. */
+  const BEM_WORT = [
+    ['knall', /knall|krach|rumms|laut(?:e[nrs]?)? (?:geräusch|schlag)/i], ['kratzen', /kratz|schleif|quietsch/i],
+    ['splitter', /splitter|klirr|scherben|abgefallen|fielen? .{0,20}\bab\b/i], ['alarm', /alarm/i], ['wackeln', /wackel|schaukel|wippte/i],
+    ['ruck', /\bruck/i], ['mehrfach', /mehrfach|mehrmals|zweimal|noch ?mal/i], ['bremst', /bremst|abgebremst|vollbremsung/i],
+    ['erschrocken', /erschr[oa]ck|zuckte|zusammengezuckt/i], ['angehalten', /hielt .{0,20}\ban\b|angehalten|stoppte|blieb .{0,15}stehen/i],
+    ['fenster', /fenster/i], ['umsehen', /umgesehen|sah sich .{0,15}\bum\b|schaute .{0,25}(?:zurück|hin|nach)|blickte .{0,25}(?:zurück|hin)/i],
+    ['ausgestiegen', /ausgestiegen|stieg .{0,20}\baus\b/i], ['foto', /fotograf|foto gemacht|handy .{0,20}(?:aufgenommen|fotografiert)/i],
+    ['wischt', /wischte|gewischt|abgerieben|rieb .{0,15}über/i], ['eigenesFz', /eigene[ns]? (?:fahrzeug|auto|wagen|stoßstange)/i], ['beifahrer', /beifahrer/i],
+    ['beobachter', /ob (?:ihn|sie|jemand) .{0,20}(?:gesehen|beobachtet)/i], ['angesprochen', /angesprochen|gerufen|gehupt|hupte|zugerufen/i],
+    ['umparken', /umgeparkt|parkte .{0,15}\bum\b|setzte .{0,15}zurück|zurückgesetzt/i], ['zuegig', /davongerast|\braste|schnell (?:weg|davon)|zügig|gas gegeben|beschleunigt/i],
+    ['laut', /baustelle|laute musik|lärm/i], ['leicht', /leicht(?:e[nrs]?)? (?:berühr|anstoß)|kaum (?:hörbar|zu hören)|nur gestreift/i]
+  ];
+  const bemerkenAus = t => (has(t) ? BEM_WORT.filter(([, re]) => re.test(str(t))).map(([k]) => k) : []);
+  const bemChip = k => (BEM[k] && BEM[k].c) || '';
+
+  root.WVUF_CORE = { get, str, has, num, cap, low, arr, endDot, quote, numWord, euro, joinList, fmtDate, fmtTime, when, period, PH, person, crewText, vehicle, vehicleG, FZ_ART, KAROSSERIE, SCHADEN, VERLAUF, MATERIAL, partAt, partText, slot, sent, VERH, verhOpt, verhNorm, verhText, verhFelder, verhSchnellwahl, lichtVorschlag, BEMERKEN, BEM, BEM_GRUPPE, bemerkenAus, bemChip };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* ======================= Fragenkatalog ======================= */
@@ -580,6 +644,47 @@
   const PERSON_FIELDS = ['geschlecht', 'nachname', 'vorname', 'geb', 'anschrift', 'tel', 'email'];
   const N2 = i => String(i + 1).padStart(2, '0');
 
+  /* ---------- Zeugen, Wahrnehmbarkeit, Beschreibungen: Bausteine für beide Masken ---------- */
+  const voM = d => get(d, 'meta.modus') === 'vorort';
+  /** „Frau Schmidt“ / „die Zeugin“ – wie die Person auf den Folien heißt. */
+  const zName = it => { const p = (it && it.p) || {}, n = C.str(p.nachname); return n ? ({ m: 'Herr ', w: 'Frau ' }[p.geschlecht] || '') + n : ({ w: 'die Zeugin', m: 'der Zeuge' }[p.geschlecht] || 'die Zeugenperson'); };
+  const crewN = d => arr(get(d, 'einsatz.kraefte')).filter(c => c && has(c.name)).length;
+  /** „Frau Meier“ / „die Geschädigte“ */
+  const werKurz = d => { const n = C.str(get(d, 'gesch.nachname')); return n ? ({ m: 'Herr ', w: 'Frau ' }[gG(d)] || '') + n : geschNom(d); };
+  /** Wem gegenüber die Angaben gemacht wurden – wie in den Schilderungen. */
+  const GEGEN = [['alle', 'Allen eingesetzten Beamten'], ['bel', 'Nur der belehrenden Person']];
+  /** Beschreibungen aus den Zusatzbausteinen des Vorgangs (Stand in data.pbd / data.fzd) als Auswahl [Kennung, Beschriftung]. */
+  const beschrLabel = (b, feld) => { const M = feld === 'fz' ? root.WFZ : root.WPB; let k = ''; try { k = M && M.core ? M.core.kurz(b, 3) : ''; } catch (e) { k = ''; } return [b && has(b.von) ? 'von ' + C.str(b.von) : '', k].filter(Boolean).join(' · ') || (feld === 'fz' ? 'Fahrzeugbeschreibung' : 'Personenbeschreibung'); };
+  const beschrOpt = (d, feld) => Object.entries(get(d, feld === 'fz' ? 'fzd' : 'pbd') || {}).map(([id, b]) => [id, beschrLabel(b, feld)]);
+  /** Hat die Person zu einer übernommenen Personenbeschreibung die Wahllichtbildvorlage beantwortet? Dann steht es dort. */
+  const pbWlv = (d, pb) => arr(pb).some(id => { const b = (get(d, 'pbd') || {})[id]; return b && b.wlv; });
+  /**
+   * Personen- oder Fahrzeugbeschreibung bei einer Person aufnehmen (Zusatzbaustein, siehe writer.js zusatzAuf): von = wer
+   * beschreibt, an = Pfad der Liste, in der die Beschreibung bei der Person steht.
+   */
+  const beschrAktion = (wer, pfad, liste) => [
+    ['pb', liste.pb.length ? 'Personenbeschreibung' : 'Personenbeschreibung aufnehmen', `${liste.pb.length ? 'ansehen und ergänzen' : 'durch ' + wer} · mit Wahllichtbildvorlage`, { von: wer, an: pfad + 'pb', da: liste.pb.length > 0 }],
+    ['fz', liste.fz.length ? 'Fahrzeugbeschreibung' : 'Fahrzeugbeschreibung aufnehmen', liste.fz.length ? 'ansehen und ergänzen' : 'durch ' + wer, { von: wer, an: pfad + 'fz', da: liste.fz.length > 0 }]
+  ];
+  /**
+   * Fragen zur Wahrnehmbarkeit: Musste die Person am Steuer den Unfall bemerken? Je Gruppe ein Feld mit Chips, alle auf
+   * derselben Liste (k), darüber ein Vorschlag aus den Wörtern der Aussage.
+   *   k    'bem' (in einer Listenkarte) oder 'gesch.bem' · text(d, it) = die Aussage · w(d, it) = wann die Fragen erscheinen
+   */
+  function bemFelder(k, text, w) {
+    const pfad = base => (base ? base + '.' + k : k);
+    return [
+      { t: 'head', text: d => `Musste ${fahrerKl(d)} den Unfall bemerken?`, h: 'Antippen, was wahrgenommen wurde – im Bericht entsteht daraus die Begründung, warum der Unfall bemerkt worden sein muss.', when: w },
+      { t: 'preset', when: w, o: (d, it, base) => { const p = pfad(base), cur = arr(get(d, p)), neu = C.bemerkenAus(text(d, it)).filter(x => !cur.includes(x) && C.bemChip(x)); return neu.length ? [[`Aus der Aussage: ${neu.map(C.bemChip).join(' · ')}`, { [p]: [...cur, ...neu] }, 'Antippen übernimmt – kurz prüfen', { toast: '-' }]] : []; } },
+      ...C.BEM_GRUPPE.map(([g, l]) => ({ k, t: 'multi', qid: g, l, o: C.BEMERKEN.filter(b => b.g === g && b.c).map(b => [b.k, b.c]), when: w }))
+    ];
+  }
+  /** Hat die geschädigte Person den Unfall selbst wahrgenommen (gesehen, gehört oder im Fahrzeug erlebt)? */
+  const geschSah = d => fahrend(d) || ['beobachtet', 'geraeusch'].includes(get(d, 'gesch.aufmerksam'));
+  /** Fragen der Halteranschrift: nur, wenn dort jemand war und das Ergebnis hier eingetragen wird (nicht bei einer Zuarbeit). */
+  const anAnschrift = d => get(d, 'taeter.ermittlung.anschrift') === 'ja';
+  const anschriftHier = d => anAnschrift(d) && get(d, 'taeter.ermittlung.durch') !== 'zuarbeit';
+
   const STEPS = [
     /* ---------- Phase 1: Einsatz ---------- */
     {
@@ -593,24 +698,17 @@
       ]
     },
     {
-      id: 'einsatz', phase: 'Einsatz', title: 'Einsatzübernahme & Erkenntnislage', lead: 'Wann und auf welchem Weg kam der Einsatz – und was war zu dem Zeitpunkt bekannt?', gen: ['1.1', '1.2'],
+      id: 'einsatz', phase: 'Einsatz', title: 'Einsatzübernahme', lead: 'Wann und auf welchem Weg kam der Einsatz – und wer hat aufgenommen? Ein Tipp übernimmt die Besatzung vom letzten Vorgang.', gen: ['einsatz'],
       fields: [
         { k: 'einsatz.datum', t: 'date', l: 'Datum', w: 'half', q: 'heute', req: true },
         { k: 'einsatz.zeit', t: 'time', l: 'Uhrzeit der Einsatzübernahme', w: 'half', q: 'jetzt', req: true },
+        { k: 'einsatz.rufname', t: 'text', l: 'Rufname / Einsatzmittel', ph: 'z. B. Stf 21/03', w: 'half', recent: true },
+        { k: 'einsatz.kraefte', t: 'crew', l: 'Beamtinnen und Beamte', grade: GRADE, max: 6 },
         { k: 'einsatz.meldeweg', t: 'choice', l: 'Meldeweg', o: [['leitstelle', 'Leitstelle / Funk'], ['telefon', 'Telefonisch bei der Wache'], ['wache', 'Persönlich auf der Wache'], ['streife', 'Eigene Feststellung auf Streife'], ['online', 'Online-Anzeige']] },
         { t: 'info', when: d => get(d, 'einsatz.meldeweg') === 'online', text: 'DA 3.1: Der Verweis auf eine Online-Anzeige oder das Aufsuchen einer Wache ist bei einer Verkehrsunfallflucht ungeeignet – ein Einsatzmittel ist zur Unfallstelle zu entsenden.' },
         { k: 'einsatz.mitteiler', t: 'choice', l: 'Wer hat den Unfall gemeldet?', o: [['gesch', 'Geschädigte/r selbst'], ['zeuge', 'Zeuge/Zeugin'], ['dritte', 'Dritte (Anwohner, Firma …)'], ['unbekannt', 'Unbekannt']], when: d => get(d, 'einsatz.meldeweg') !== 'streife' },
-        { k: 'einsatz.erkenntnis', t: 'area', rows: 2, l: 'Was wurde gemeldet? (Telegrammstil)', pre: 'Sachverhalt:', ph: d => (istFahrzeug(d) ? (fahrend(d) ? 'Pkw im fließenden Verkehr angefahren' : 'geparkter Pkw beschädigt') : 'Zaun beschädigt') + ', Verursacher ' + (hinweise(d) ? 'mit Kennzeichen bekannt' : 'unbekannt') + (get(d, 'einsatz.mitteiler') === 'zeuge' ? ', Zeugin vor Ort' : '') },
-        { k: 'einsatz.anfahrt', t: 'text', l: 'Feststellungen während der Anfahrt (optional)', pre: 'Während der Anfahrt', ph: 'wurden keine unfallbezogenen Feststellungen gemacht', sugg: [['Keine Feststellungen', 'wurden keine unfallbezogenen Feststellungen gemacht'], ['Kein flüchtiges Fahrzeug', 'wurde kein flüchtiges Fahrzeug festgestellt']], when: d => !aufWache(d) },
+        { k: 'einsatz.anfahrt', t: 'text', l: 'Feststellungen während der Anfahrt (optional)', pre: 'Während der Anfahrt', ph: 'wurde kein flüchtiges Fahrzeug festgestellt', sugg: [['Kein flüchtiges Fahrzeug', 'wurde kein flüchtiges Fahrzeug festgestellt']], when: d => !aufWache(d) },
         { k: 'einsatz.unfallstelleAufgesucht', t: 'yn', l: 'Wurde die Unfallstelle (nachträglich) aufgesucht?', h: 'DA 3.1: Auch nach einer Protokollaufnahme ist die Unfallstelle aufzusuchen, um Sachverhalt und Spurenbild abzugleichen.', when: aufWache }
-      ]
-    },
-    {
-      id: 'kraefte', phase: 'Einsatz', title: 'Eingesetzte Kräfte', lead: 'Wer hat aufgenommen? Ein Tipp übernimmt die Besatzung vom letzten Vorgang.', gen: ['1.1', '6.2'],
-      fields: [
-        { k: 'einsatz.rufname', t: 'text', l: 'Rufname / Einsatzmittel', ph: 'z. B. Stf 21/03', w: 'half', recent: true },
-        { k: 'einsatz.kraefte', t: 'crew', l: 'Beamtinnen und Beamte', grade: GRADE, max: 6 },
-        { k: 'einsatz.eintreffZeit', t: 'time', l: 'Eintreffzeit am Unfallort', w: 'half', q: 'jetzt', when: vorOrt }
       ]
     },
 
@@ -645,6 +743,7 @@
       fields: [
         { k: 'gesch.belehrt', t: 'yn', l: 'Zeugenschaftlich belehrt?', w: 'half' },
         { k: 'gesch.belehrtVon', t: 'crewpick', l: 'Belehrt durch', w: 'half', when: d => get(d, 'gesch.belehrt') === 'ja' },
+        { k: 'gesch.gegen', t: 'choice', l: 'Angaben gemacht gegenüber', o: GEGEN, when: d => get(d, 'gesch.belehrt') === 'ja' && has(get(d, 'gesch.belehrtVon')) && crewN(d) > 1 },
         { k: 'gesch.aufmerksam', t: 'choice', l: d => 'Wie wurde ' + geschNom(d) + ' auf den Schaden aufmerksam?', o: d => [['selbst', geparkt(d) ? 'Bei der Rückkehr selbst bemerkt' : 'Selbst bemerkt'], ['zeuge', 'Durch einen Zeugen'], ['nachbar', 'Durch Nachbarn / Anwohner'], ...(istFahrzeug(d) ? [['zettel', 'Durch einen Zettel am Fahrzeug']] : []), ['geraeusch', 'Anstoßgeräusch gehört'], ['beobachtet', 'Unfall selbst beobachtet']], when: d => !fahrend(d) },
         { k: 'gesch.standort', t: 'text', l: d => 'Wo war ' + geschNom(d) + ' zum Unfallzeitpunkt?', pre: d => 'Zum Unfallzeitpunkt habe ' + erL(gG(d)) + ' sich', post: 'befunden.', ph: 'in einem nahegelegenen Geschäft', sugg: d => [['Wohnung', 'in ' + posse(gG(d), 'er') + ' Wohnung'], ['Arbeit', 'an ' + posse(gG(d), 'em') + ' Arbeitsplatz'], ['Geschäft', 'in einem nahegelegenen Geschäft'], ['unbekannt', 'an einem anderen Ort']], when: d => !fahrend(d) },
         { k: 'gesch.sichtkontakt', t: 'yn', l: 'Sichtkontakt zum Fahrzeug?', w: 'half', when: d => geparkt(d) && has(get(d, 'gesch.standort')) },
@@ -653,6 +752,10 @@
         { k: 'gesch.zwischenzeitText', t: 'area', rows: 2, l: 'Was wurde dabei festgestellt?', pre: d => 'In der Zwischenzeit habe ' + erL(gG(d)) + ' Folgendes festgestellt:', ph: 'Gegen 12:00 Uhr sei das Fahrzeug noch unbeschädigt gewesen.', lint: 'konj', when: d => get(d, 'gesch.zwischenzeit') === 'ja' && !freiModus(d) },
         { k: 'gesch.freitext', t: 'area', l: 'Was hat die Person geschildert? (indirekte Rede)', pre: d => ER(gG(d)) + ' gab sinngemäß Folgendes an:', ph: d => (get(d, 'gesch.aufmerksam') === 'beobachtet' || fahrend(d) ? ER(gG(d)) + ' habe an der roten Ampel gewartet, als ' + erL(gG(d)) + ' plötzlich einen Stoß von hinten gespürt habe. Der Pkw dahinter sei anschließend davongefahren.' : ER(gG(d)) + ' habe das Fahrzeug am Vormittag abgestellt und am Nachmittag beschädigt vorgefunden.'), lint: 'konj', rows: 4, when: freiModus },
         { k: 'gesch.ergaenzung', t: 'area', rows: 2, l: 'Ergänzende Angaben (optional, indirekte Rede)', ph: d => ER(gG(d)) + ' habe das Fahrzeug erst vor zwei Wochen neu lackieren lassen.', lint: 'konj', when: d => !freiModus(d) },
+        ...bemFelder('gesch.bem', d => get(d, 'gesch.freitext'), geschSah),
+        { k: 'gesch.pb', t: 'multi', l: 'Personenbeschreibung übernehmen', o: d => beschrOpt(d, 'pb'), when: d => geschSah(d) && beschrOpt(d, 'pb').length > 0 },
+        { k: 'gesch.fz', t: 'multi', l: 'Fahrzeugbeschreibung übernehmen', o: d => beschrOpt(d, 'fz'), when: d => geschSah(d) && beschrOpt(d, 'fz').length > 0 },
+        { t: 'aktion', qid: 'gesch', l: 'Beschreibung aufnehmen', when: geschSah, o: d => beschrAktion(werKurz(d), 'gesch.', { pb: arr(get(d, 'gesch.pb')), fz: arr(get(d, 'gesch.fz')) }) },
         { k: 'gesch.schaden', t: 'euro', l: 'Schadenshöhe nach eigener Schätzung (€)', q: [300, 500, 1000, 2000], step: 100, min: 0 },
         { k: 'gesch.altschaden', t: 'choice', l: 'Könnte es sich teilweise um Altschäden handeln (eigene Angabe)?', o: [['nein', 'Nein'], ['ja', 'Ja'], ['unsicher', 'Nicht sicher']], when: istFahrzeug },
         { k: 'gesch.fragebogen', t: 'choice', l: 'Fragebogen zur Verkehrsunfallflucht', o: [['ausgefuellt', 'ausgefüllt, liegt bei'], ['ausgehaendigt', 'ausgehändigt, kommt zurück'], ['nein', 'nicht verwendet']] }
@@ -661,9 +764,9 @@
 
     /* ---------- Phase 3: Unfallort ---------- */
     {
-      id: 'eintreff', phase: 'Unfallort', title: 'Eintreffsituation', lead: 'Was hast du beim Eintreffen vorgefunden? Personen, Fahrzeuge, Veränderungen.', gen: ['1.3'], when: vorOrt,
+      id: 'eintreff', phase: 'Unfallort', title: 'Eintreffsituation', lead: 'Was hast du beim Eintreffen vorgefunden? Personen, Fahrzeuge, Veränderungen.', gen: ['eintreff'], when: vorOrt,
       fields: [
-        { k: 'spuren.eintreff.text', t: 'area', rows: 2, l: 'Was wurde beim Eintreffen vorgefunden?', pre: d => 'Beim Eintreffen' + (has(get(d, 'einsatz.eintreffZeit')) ? ' um ' + get(d, 'einsatz.eintreffZeit') + ' Uhr' : ''), ph: d => (istFahrzeug(d) ? (geparkt(d) ? 'stand das Fahrzeug unverändert am Abstellort' : 'standen die Fahrzeuge am Fahrbahnrand') : 'war die beschädigte Sache unverändert') + '; ' + (['vorort', 'wache'].includes(kontakt(d)) ? geschNom(d) + ' wartete vor Ort' : 'Personen waren nicht anwesend') },
+        { k: 'spuren.eintreff.text', t: 'area', rows: 2, l: 'Was wurde beim Eintreffen vorgefunden?', pre: 'Beim Eintreffen', ph: d => (istFahrzeug(d) ? (geparkt(d) ? 'stand das Fahrzeug unverändert am Abstellort' : 'standen die Fahrzeuge am Fahrbahnrand') : 'war die beschädigte Sache unverändert') + '; ' + (['vorort', 'wache'].includes(kontakt(d)) ? geschNom(d) + ' wartete vor Ort' : 'Personen waren nicht anwesend') },
         { k: 'spuren.eintreff.veraendert', t: 'yn', l: 'Wurde die Unfallstelle vor dem Eintreffen verändert?', h: 'z. B. Fahrzeug umgesetzt, Teile aufgesammelt, Regen' },
         { k: 'spuren.eintreff.veraendertText', t: 'text', l: 'Was wurde verändert?', pre: 'Vor dem Eintreffen', ph: d => 'hatte ' + geschNom(d) + ' Fahrzeugteile aufgesammelt', sugg: d => [['Teile aufgesammelt', 'hatte ' + geschNom(d) + ' Fahrzeugteile aufgesammelt'], ['Fahrzeug umgesetzt', 'hatte ' + geschNom(d) + ' das Fahrzeug umgesetzt'], ['Regen', 'hatte Regen die Spuren teilweise verwischt']], when: d => get(d, 'spuren.eintreff.veraendert') === 'ja' },
         { k: 'spuren.eintreff.fotos', t: 'yn', l: 'Übersichtsaufnahmen der Eintreffsituation gefertigt?' }
@@ -837,8 +940,14 @@
             { k: 'entfernung', t: 'number', l: 'Entfernung ca. (m)', q: [5, 10, 20, 50], w: 'half', min: 0, max: 2000, step: 5, when: (d, it) => it.art !== 'nachher' },
             { k: 'sicht', t: 'choice', l: 'Sicht auf die Unfallstelle', w: 'half', o: [['frei', 'frei'], ['eingeschraenkt', 'eingeschränkt']], when: (d, it) => it.art === 'sicht' },
             { k: 'belehrt', t: 'yn', l: 'Zeugenschaftlich belehrt?', w: 'half' },
-            { k: 'angaben', t: 'area', l: 'Was hat die Person geschildert? (indirekte Rede)', pre: (d, it) => ER(ZG(it)) + ' gab sinngemäß an:', ph: (d, it) => (it.art === 'nachher' ? ER(ZG(it)) + ' sei gegen 13:00 Uhr am Fahrzeug vorbeigegangen und habe frische Kratzer an der Fahrertür bemerkt.' : ER(ZG(it)) + ' habe gegen 14:10 Uhr einen lauten Knall gehört und daraufhin gesehen, wie ein roter Kleinwagen davongefahren sei.'), lint: 'konj', rows: 4 },
-            { k: 'wiedererkennen', t: 'choice', l: 'Würde die Person Fahrer oder Fahrzeug wiedererkennen?', w: 'half', o: [['ja', 'Ja'], ['evtl', 'Eventuell'], ['nein', 'Nein']], when: (d, it) => it.art !== 'nachher' },
+            { k: 'belehrtVon', t: 'crewpick', l: 'Belehrt durch', w: 'half', when: (d, it) => it.belehrt === 'ja' },
+            { k: 'gegen', t: 'choice', l: 'Angaben gemacht gegenüber', o: GEGEN, when: (d, it) => it.belehrt === 'ja' && has(it.belehrtVon) && crewN(d) > 1 },
+            { k: 'angaben', t: 'area', l: 'Was hat die Person geschildert? (indirekte Rede)', pre: (d, it) => (root.WVUF ? root.WVUF.zeugeIntro(d, arr(get(d, 'zeugen')).indexOf(it)) : ER(ZG(it)) + ' gab sinngemäß an:'), ph: (d, it) => (it.art === 'nachher' ? ER(ZG(it)) + ' sei gegen 13:00 Uhr am Fahrzeug vorbeigegangen und habe frische Kratzer an der Fahrertür bemerkt.' : ER(ZG(it)) + ' habe gegen 14:10 Uhr einen lauten Knall gehört und daraufhin gesehen, wie ein roter Kleinwagen davongefahren sei.'), lint: 'konj', rows: 4 },
+            ...bemFelder('bem', (d, it) => it.angaben, (d, it) => it.art === 'sicht' || it.art === 'knall'),
+            { k: 'pb', t: 'multi', l: 'Personenbeschreibung übernehmen', o: d => beschrOpt(d, 'pb'), when: (d, it) => it.art !== 'nachher' && beschrOpt(d, 'pb').length > 0 },
+            { k: 'fz', t: 'multi', l: 'Fahrzeugbeschreibung übernehmen', o: d => beschrOpt(d, 'fz'), when: (d, it) => it.art !== 'nachher' && beschrOpt(d, 'fz').length > 0 },
+            { t: 'aktion', l: 'Beschreibung aufnehmen', when: (d, it) => it.art !== 'nachher', o: (d, it, base) => beschrAktion(zName(it), base + '.', { pb: arr(it && it.pb), fz: arr(it && it.fz) }) },
+            { k: 'wiedererkennen', t: 'choice', l: 'Würde die Person Fahrer oder Fahrzeug wiedererkennen?', w: 'half', o: [['ja', 'Ja'], ['evtl', 'Eventuell'], ['nein', 'Nein']], when: (d, it) => it.art !== 'nachher' && !pbWlv(d, it.pb) },
             { k: 'medien', t: 'yn', l: 'Hat die Person Fotos oder Videos gemacht?', w: 'half' },
             { k: 'medienGesichert', t: 'yn', l: 'Aufnahmen übernommen und gesichert?', w: 'half', when: (d, it) => it.medien === 'ja' },
             { k: 'erreichbar', t: 'choice', l: 'Erreichbarkeit', o: [['vorort', 'vor Ort angetroffen'], ['telefon', 'nur telefonisch'], ['spaeter', 'nachträglich zu kontaktieren']] }
@@ -878,12 +987,13 @@
       ]
     },
     {
-      id: 'taeterperson', phase: 'Verursacher', title: 'Personen & Verhalten', lead: 'Fragebogen Anlage 2 – Fragen zum Unfallflüchtigen', gen: ['4.1'], when: hinweise,
+      id: 'taeterperson', phase: 'Verursacher', title: 'Personen & Verhalten', lead: 'Fragebogen Anlage 2 – Fragen zum Unfallflüchtigen', gen: ['deutung', 'bemerken'], when: hinweise,
       fields: [
         { k: 'taeter.personen.anzahl', t: 'number', l: 'Personen im Fahrzeug', q: [1, 2, 3], w: 'half', min: 1, max: 9, step: 1 },
         { k: 'taeter.personen.fahrer', t: 'choice', l: 'Am Steuer saß', w: 'half', o: [['m', 'ein Mann'], ['w', 'eine Frau'], ['u', 'nicht sicher']] },
-        { k: 'taeter.personen.beschreibung', t: 'text', l: 'Wie sah die Person am Steuer aus?', pre: d => fahrerNom(d) + ' wurde beschrieben als', ph: 'ca. 60 Jahre alt, schlank, mit kurzen grauen Haaren und Brille' },
-        { k: 'taeter.personen.wiedererkennen', t: 'choice', l: d => 'Würde ' + fahrerKl(d) + ' wiedererkannt?', w: 'half', o: [['ja', 'Ja'], ['evtl', 'Eventuell'], ['nein', 'Nein']] },
+        { t: 'aktion', qid: 'tp', l: 'Ausführlich beschreiben', h: 'Öffnet die Personen- bzw. Fahrzeugbeschreibung – mit Wahllichtbildvorlage. „Weiter“ führt hierher zurück; bei den Zeugen übernimmst du sie mit einem Tipp.', o: d => [['pb', 'Personenbeschreibung', beschrOpt(d, 'pb').length ? 'ansehen und ergänzen' : 'mit Wahllichtbildvorlage', { da: beschrOpt(d, 'pb').length > 0 }], ['fz', 'Fahrzeugbeschreibung', beschrOpt(d, 'fz').length ? 'ansehen und ergänzen' : 'Marke, Aufbau, Besonderheiten', { da: beschrOpt(d, 'fz').length > 0 }]] },
+        { k: 'taeter.personen.beschreibung', t: 'text', l: 'Oder kurz: Wie sah die Person am Steuer aus?', pre: d => fahrerNom(d) + ' wurde beschrieben als', ph: 'ca. 60 Jahre alt, schlank, mit kurzen grauen Haaren und Brille', when: d => !beschrOpt(d, 'pb').length },
+        { k: 'taeter.personen.wiedererkennen', t: 'choice', l: d => 'Würde ' + fahrerKl(d) + ' wiedererkannt?', w: 'half', o: [['ja', 'Ja'], ['evtl', 'Eventuell'], ['nein', 'Nein']], when: d => !beschrOpt(d, 'pb').length },
         { k: 'taeter.verhalten.angehalten', t: 'yn', l: d => 'Hat ' + fahrerKl(d) + ' nach dem Anstoß angehalten?', o: JNU },
         { k: 'taeter.verhalten.ausgestiegen', t: 'yn', l: d => 'Ist ' + fahrerEr(d) + ' ausgestiegen und hat den Schaden angesehen?', o: JNU, when: d => get(d, 'taeter.verhalten.angehalten') === 'ja' },
         { k: 'taeter.verhalten.wartezeit', t: 'number', l: 'Wartezeit vor Ort (Minuten)', q: [0, 1, 5, 10, 30], w: 'half', min: 0, max: 600, step: 1, when: d => get(d, 'taeter.verhalten.angehalten') === 'ja' },
@@ -898,26 +1008,59 @@
       ]
     },
     {
-      id: 'ermittlung', phase: 'Verursacher', title: 'Sofortmaßnahmen & Ermittlungen', lead: 'DA 3.1: Fahndung einleiten, Halteranschrift unverzüglich aufsuchen (lassen).', gen: ['5.1'], when: hinweise,
+      id: 'ermittlung', phase: 'Verursacher', title: 'Fahndung & Halterabfrage', lead: 'DA 3.1: Fahndung einleiten, Halteranschrift unverzüglich aufsuchen (lassen).', gen: ['mass'], when: hinweise,
       fields: [
         { k: 'taeter.ermittlung.fahndung', t: 'yn', l: 'Fahndung eingeleitet?' },
         { k: 'taeter.ermittlung.fahndungArt', t: 'multi', l: 'Art', o: [['nah', 'Nahbereichsfahndung'], ['funk', 'Funkfahndung über die Leitstelle'], ['sach', 'Sachfahndung (INPOL)']], when: d => get(d, 'taeter.ermittlung.fahndung') === 'ja' },
         { k: 'taeter.ermittlung.halterabfrage', t: 'yn', l: 'Halterabfrage zum Kennzeichen durchgeführt?', when: d => has(get(d, 'taeter.fz.kz')) },
         { k: 'taeter.ermittlung.halterErgebnis', t: 'choice', l: 'Ergebnis', o: [['treffer', 'Halter ermittelt'], ['passt', 'Halter ermittelt, Fahrzeug passt zur Beschreibung'], ['passtnicht', 'Fahrzeug passt nicht zur Beschreibung'], ['kein', 'Kein Treffer / Fragment zu unvollständig']], when: d => get(d, 'taeter.ermittlung.halterabfrage') === 'ja' },
-        { k: 'taeter.ermittlung.anschrift', t: 'choice', l: 'Ermittlungen an der Halteranschrift', o: [['ja', 'Durchgeführt'], ['spaeter', 'Veranlasst / folgt'], ['nein', 'Nicht möglich / entbehrlich']], when: d => ['treffer', 'passt'].includes(get(d, 'taeter.ermittlung.halterErgebnis')) },
-        { k: 'taeter.ermittlung.fahrerErmittelt', t: 'yn', l: 'Wurde die Person am Steuer ermittelt?', h: 'Auch bei Selbstmeldung oder Zeugenhinweis – danach folgen Personalien, Belehrung und Verkehrstüchtigkeit.' },
+        { k: 'taeter.ermittlung.text', t: 'area', l: 'Weitere Ermittlungen (optional, ganze Sätze, Präteritum)', ph: 'Die Nahbereichsfahndung im Umkreis von ca. 2 km verlief ergebnislos.', rows: 2 }
+      ]
+    },
+    /* ---------- Halteranschrift: im Anschluss an die Aufnahme – selbst oder durch eine andere Besatzung ---------- */
+    {
+      id: 'halter', phase: 'Halteranschrift', title: 'Ermittlungen an der Halteranschrift', gen: ['halter', 'fz'], when: hinweise,
+      lead: d => (has(get(d, 'taeter.fz.kz')) ? 'Im Anschluss an die Aufnahme: Wer war dort, was wurde angetroffen?' : 'Ohne Kennzeichen gibt es meist keine Halteranschrift – dann bleiben Fahndung, Zeugen und Kameras.'),
+      fields: [
+        { k: 'taeter.ermittlung.anschrift', t: 'choice', l: 'Ermittlungen an der Halteranschrift', o: [['ja', 'Durchgeführt'], ['spaeter', 'Veranlasst, Ergebnis folgt'], ['nein', 'Nicht möglich / entbehrlich']] },
+        { k: 'taeter.ermittlung.durch', t: 'choice', l: 'Wer war dort?', o: [['selbst', 'Wir selbst'], ['andere', 'Andere Besatzung – Ergebnis trage ich hier ein'], ['zuarbeit', 'Andere Besatzung – Zuarbeit liegt bei']], when: anAnschrift },
+        { k: 'taeter.ermittlung.durchWer', t: 'text', l: 'Welche Besatzung?', pre: 'Die Ermittlungen führte', post: 'durch.', ph: 'die Besatzung des Streifenwagens Gt 21/05', sugg: [['Streifenwagen …', 'die Besatzung des Streifenwagens ']], when: d => anAnschrift(d) && ['andere', 'zuarbeit'].includes(get(d, 'taeter.ermittlung.durch')) },
+        { k: 'taeter.ermittlung.adr', t: 'adresse', l: 'Halteranschrift', when: anAnschrift },
+        { k: 'taeter.ermittlung.zeitA', t: 'time', l: 'Uhrzeit (ca.)', w: 'half', q: 'jetzt', when: anschriftHier },
+        { k: 'taeter.ermittlung.fzAngetroffen', t: 'yn', l: 'Verursacherfahrzeug dort angetroffen?', when: anschriftHier },
+        { k: 'taeter.ermittlung.fzOrt', t: 'text', l: 'Wo stand es?', pre: 'Das Fahrzeug stand', ph: 'auf dem Grundstück vor der Garage', sugg: [['Grundstück', 'auf dem Grundstück vor dem Haus'], ['Garage', 'in der offenen Garage'], ['Straße', 'am Fahrbahnrand vor dem Haus']], when: d => anschriftHier(d) && get(d, 'taeter.ermittlung.fzAngetroffen') === 'ja' },
+        { k: 'taeter.ermittlung.fzWarm', t: 'yn', l: 'Motorhaube noch warm?', w: 'half', when: d => anschriftHier(d) && get(d, 'taeter.ermittlung.fzAngetroffen') === 'ja' },
+        { t: 'info', when: d => anschriftHier(d) && get(d, 'taeter.ermittlung.fzAngetroffen') === 'ja', text: 'Die Beschädigungen am Fahrzeug erfasst du gleich wie beim beschädigten Fahrzeug – mit Höhe, Verlauf und Fremdlack.' },
+        { k: 'taeter.ermittlung.halterAngetroffen', t: 'yn', l: 'Halter/in angetroffen?', w: 'half', when: anschriftHier },
+        { k: 'taeter.ermittlung.halterText', t: 'area', rows: 2, l: 'Was ergab sich dort? (optional, ganze Sätze)', ph: d => (get(d, 'taeter.ermittlung.halterAngetroffen') === 'nein' ? 'An der Anschrift wurde eine Nachricht mit der Bitte um Rückruf hinterlassen.' : 'Der Halter gab an, das Fahrzeug sei zur Unfallzeit von seinem Sohn genutzt worden.'), when: anschriftHier }
+      ]
+    },
+    {
+      id: 'teile01', phase: 'Halteranschrift', title: 'Schadensbild am Verursacherfahrzeug', lead: d => (has(get(d, 'taeter.ermittlung.fzOrt')) ? 'Das Fahrzeug stand ' + C.slot(get(d, 'taeter.ermittlung.fzOrt')) + ' – Beschädigungen wie beim beschädigten Fahrzeug erfassen.' : 'Beschädigungen wie beim beschädigten Fahrzeug erfassen: Teil, Art, Höhe, Verlauf, Fremdlack.'), gen: ['fz', 'deutung'], when: fzAngetroffen,
+      fields: [
+        { k: 'taeter.teile', t: 'parts', l: 'Beschädigte / spurentragende Fahrzeugteile' },
+        { k: 'taeter.ermittlung.schadenKorr', t: 'choice', l: 'Passt das Schadensbild zum beschädigten Fahrzeug?', o: [['ja', 'Ja, in Höhe und Verlauf'], ['teils', 'Teilweise'], ['nein', 'Nein'], ['offen', 'Nicht beurteilbar']] },
+        { k: 'taeter.spurfix', t: 'yn', l: 'Spurfix-Folie am Verursacherfahrzeug aufgebracht?', w: 'half' },
+        { k: 'taeter.lackprobe', t: 'yn', l: 'Lackprobe (Eigenlack UB 01) gesichert?', w: 'half' },
+        { k: 'taeter.fotos', t: 'yn', l: 'Lichtbilder vom Fahrzeug UB 01 gefertigt?', w: 'half' }
+      ]
+    },
+    {
+      id: 'fahrer', phase: 'Halteranschrift', title: 'Wer saß am Steuer?', lead: 'Auch bei Selbstmeldung oder Zeugenhinweis – danach folgen Personalien, Belehrung und Verkehrstüchtigkeit.', gen: ['ub', 'halter'], when: hinweise,
+      fields: [
+        { k: 'taeter.ermittlung.fahrerErmittelt', t: 'yn', l: 'Wurde die Person am Steuer ermittelt?' },
         { k: 'taeter.ermittlung.weg', t: 'choice', l: 'Wie ermittelt?', o: [['anschrift', 'An der Halteranschrift'], ['selbst', 'Selbstmeldung'], ['zeuge', 'Durch Zeugenhinweis'], ['kamera', 'Durch Videoauswertung'], ['sonst', 'Auf anderem Weg']], when: d => get(d, 'taeter.ermittlung.fahrerErmittelt') === 'ja' },
         { k: 'taeter.ermittlung.meldungDatum', t: 'date', l: 'Gemeldet am', w: 'half', q: 'heute', when: d => get(d, 'taeter.ermittlung.weg') === 'selbst' },
         { k: 'taeter.ermittlung.meldungZeit', t: 'time', l: 'um (Uhrzeit)', w: 'half', q: 'jetzt', when: d => get(d, 'taeter.ermittlung.weg') === 'selbst' },
         { k: 'taeter.ermittlung.meldungBei', t: 'text', l: 'Wo bzw. wie?', pre: d => 'Die Person meldete sich', ph: 'persönlich auf der Polizeiwache Steinfurt', sugg: [['Wache', 'persönlich auf der Polizeiwache '], ['Telefon', 'telefonisch bei der Polizei'], ['Notruf', 'über den Notruf 110']], when: d => get(d, 'taeter.ermittlung.weg') === 'selbst' },
         { t: 'info', when: d => get(d, 'taeter.ermittlung.weg') === 'selbst', text: '§ 142 Abs. 4 StGB (tätige Reue): Das Gericht mildert die Strafe oder sieht von ihr ab, wenn die Feststellungen binnen 24 Stunden freiwillig nachträglich ermöglicht werden – nur bei Unfällen außerhalb des fließenden Verkehrs mit ausschließlich nicht bedeutendem Sachschaden. Uhrzeit der Meldung genau festhalten.' },
-        { k: 'taeter.ermittlung.fzAngetroffen', t: 'yn', l: 'Verursacherfahrzeug angetroffen und in Augenschein genommen?', when: d => get(d, 'taeter.ermittlung.anschrift') === 'ja' || get(d, 'taeter.ermittlung.fahrerErmittelt') === 'ja' },
-        { k: 'taeter.ermittlung.schadenKorr', t: 'choice', l: 'Passt das Schadensbild zusammen?', o: [['ja', 'Ja, in Höhe und Verlauf'], ['teils', 'Teilweise'], ['nein', 'Nein'], ['offen', 'Nicht beurteilbar']], when: fzAngetroffen },
-        { k: 'taeter.ermittlung.text', t: 'area', l: 'Weitere Ermittlungen / Ergebnis (ganze Sätze, Präteritum)', ph: 'Der Halter wurde an der Anschrift nicht angetroffen; eine Benachrichtigung wurde hinterlassen.', rows: 2 }
+        // Fahrzeug anderswo vor Augen (Selbstmeldung, Rückkehr, Hinweis) – an der Halteranschrift wird es dort gefragt
+        { k: 'taeter.ermittlung.fzAngetroffen', t: 'yn', l: 'Konntest du das Verursacherfahrzeug in Augenschein nehmen?', when: d => !anschriftHier(d) },
+        { k: 'taeter.ermittlung.fzOrt', t: 'text', l: 'Wo befand es sich?', pre: 'Das Fahrzeug befand sich', ph: 'auf dem Parkplatz gegenüber der Unfallstelle', sugg: [['Unfallort', 'noch an der Unfallstelle'], ['Wache', 'auf dem Hof der Polizeiwache']], when: d => !anschriftHier(d) && get(d, 'taeter.ermittlung.fzAngetroffen') === 'ja' }
       ]
     },
     {
-      id: 'besch', phase: 'Verursacher', title: 'Beschuldigte Person (UB 01)', lead: 'Personalien, Belehrung und Einlassung', gen: ['3.1'], when: ermittelt,
+      id: 'besch', phase: 'Halteranschrift', title: 'Beschuldigte Person (UB 01)', lead: 'Personalien, Belehrung und Einlassung', gen: ['ub'], when: ermittelt,
       fields: [
         { k: 'taeter.person', t: 'person', l: 'Beschuldigte/r (UB 01)', fields: PERSON_FIELDS },
         { k: 'taeter.person.halter', t: 'yn', l: 'Zugleich Halter/in des Fahrzeugs?', w: 'half' },
@@ -929,7 +1072,7 @@
       ]
     },
     {
-      id: 'besch2', phase: 'Verursacher', title: 'Verkehrstüchtigkeit & Führerschein', lead: d => 'Feststellungen bei ' + beschDat(d) + ' – Anlage 6, Punkte 2.4 und 5.1', gen: ['2.4', '5.1'], when: ermittelt,
+      id: 'besch2', phase: 'Halteranschrift', title: 'Verkehrstüchtigkeit & Führerschein', lead: d => 'Feststellungen bei ' + beschDat(d), gen: ['ub', 'mass'], when: ermittelt,
       fields: [
         { k: 'taeter.person.fs', t: 'choice', l: 'Führerschein', o: [['ja', 'vorgelegt'], ['nein', 'nicht mitgeführt'], ['keine', 'keine Fahrerlaubnis']] },
         { t: 'info', when: d => get(d, 'taeter.person.fs') === 'keine', text: 'Fahren ohne Fahrerlaubnis (§ 21 StVG) gesondert prüfen und anzeigen.' },
@@ -949,44 +1092,32 @@
         { k: 'taeter.person.sicherheitBetrag', t: 'euro', l: 'Betrag (€)', q: [100, 250, 500, 1000], step: 50, min: 0, when: d => get(d, 'taeter.person.ausland') === 'ja' && get(d, 'taeter.person.sicherheit') === 'erhoben' }
       ]
     },
-    {
-      id: 'teile01', phase: 'Verursacher', title: 'Schadensbild am Verursacherfahrzeug', lead: 'Beschädigungen und Spuren am Fahrzeug UB 01', gen: ['2.3', '4.1'], when: fzAngetroffen,
-      fields: [
-        { k: 'taeter.teile', t: 'parts', l: 'Beschädigte / spurentragende Fahrzeugteile' },
-        { k: 'taeter.spurfix', t: 'yn', l: 'Spurfix-Folie am Verursacherfahrzeug aufgebracht?', w: 'half' },
-        { k: 'taeter.lackprobe', t: 'yn', l: 'Lackprobe (Eigenlack UB 01) gesichert?', w: 'half' },
-        { k: 'taeter.fotos', t: 'yn', l: 'Lichtbilder vom Fahrzeug UB 01 gefertigt?', w: 'half' }
-      ]
-    },
-
     /* ---------- Phase 8: Maßnahmen ---------- */
     {
-      id: 'massnahmen1', phase: 'Maßnahmen', title: 'Unfallmitteilung & Dokumentation', lead: 'Unfallmitteilung, Lichtbilder, Skizze, Anzeige', gen: ['6.1'],
+      id: 'massnahmen1', phase: 'Maßnahmen', title: 'Unfallmitteilung & Dokumentation', lead: 'Unfallmitteilung, Lichtbilder, Skizze', gen: ['mass'],
       fields: [
-        { t: 'preset', l: 'Schnellwahl', o: d => [['Üblicher Abschluss', { 'massnahmen.unfallmitteilung': erreicht(d) && kontakt(d) !== 'telefon' ? 'vorort' : 'nachgesandt', 'massnahmen.lichtbilder': 'ja', 'massnahmen.anzeige': 'ja' }, `${erreicht(d) && kontakt(d) !== 'telefon' ? 'Durchschrift ausgehändigt' : 'Unfallmitteilung folgt'} · Lichtbilder · Anzeige`]] },
+        { t: 'preset', l: 'Schnellwahl', o: d => [['Üblicher Abschluss', { 'massnahmen.unfallmitteilung': erreicht(d) && kontakt(d) !== 'telefon' ? 'vorort' : 'nachgesandt', 'massnahmen.lichtbilder': 'ja' }, `${erreicht(d) && kontakt(d) !== 'telefon' ? 'Durchschrift ausgehändigt' : 'Unfallmitteilung folgt'} · Lichtbilder`]] },
         { k: 'massnahmen.unfallmitteilung', t: 'choice', l: 'Unfallmitteilung', h: d => 'DA 1.1: vor Ort eine Durchschrift aushändigen; sonst unverzüglich nachsenden und den Versand im Text vermerken.' + (erreicht(d) ? '' : ' Die geschädigte Person wurde nicht erreicht – also nachsenden.'), o: d => (erreicht(d) ? [['vorort', 'Durchschrift vor Ort ausgehändigt'], ['nachgesandt', 'Wird nachgesandt'], ['digital', 'Digital per E-Mail übersandt'], ['keine', 'Nicht ausgehändigt']] : [['nachgesandt', 'Wird nachgesandt'], ['digital', 'Digital per E-Mail übersandt'], ['keine', 'Noch nicht']]) },
         { k: 'massnahmen.lichtbilder', t: 'yn', l: 'Lichtbilder gefertigt?' },
         { k: 'massnahmen.lichtbilderAnzahl', t: 'number', l: 'Anzahl ca.', q: [4, 8, 12, 20], w: 'half', min: 1, max: 500, step: 1, when: d => get(d, 'massnahmen.lichtbilder') === 'ja' },
         { k: 'massnahmen.mappe', t: 'choice', l: 'Lichtbildmappe', h: 'DA 1.5: Bei Verkehrsunfallfluchten ist eine Lichtbildmappe zu fertigen (zwei Bilder je Seite, Farbausdruck, PDF unter dem ViVA-Az.).', w: 'half', o: [['ja', 'Gefertigt'], ['offen', 'Folgt'], ['nein', 'Nicht erforderlich']], when: d => get(d, 'massnahmen.lichtbilder') === 'ja' },
         { k: 'massnahmen.skizze', t: 'yn', l: 'Skizze gefertigt?', w: 'half' },
-        { k: 'massnahmen.anzeige', t: 'yn', l: 'Verkehrsunfallanzeige (§ 142 StGB) gefertigt?', w: 'half' },
         { k: 'massnahmen.az', t: 'text', l: 'Aktenzeichen / Vorgangsnummer', ph: 'optional', w: 'half' }
       ]
     },
     {
-      id: 'massnahmen2', phase: 'Maßnahmen', title: 'Asservate & weitere Veranlassungen', lead: 'Was wurde sichergestellt, wer wurde informiert?', gen: ['5.1', '5.2', '5.3', '6.3'],
+      id: 'massnahmen2', phase: 'Maßnahmen', title: 'Asservate & Sonstiges', lead: 'Was wurde sichergestellt, wer wurde informiert?', gen: ['mass'],
       fields: [
         { k: 'massnahmen.asservate', t: 'yn', l: 'Asservate (Folien, Lackproben, Teile) zum Vorgang genommen?' },
         { k: 'massnahmen.asservateText', t: 'text', l: 'Welche?', pre: 'Folgende Asservate wurden zum Vorgang genommen:', ph: 'zwei Spurfix-Folien (Nr. 1 und 2) und eine Pergamintüte mit Lackanrieb', sugg: d => { const a = asservatVorschlag(d); return a ? [['Aus den Spuren übernehmen', a]] : []; }, when: d => get(d, 'massnahmen.asservate') === 'ja' },
         { k: 'massnahmen.sonstige', t: 'multi', l: 'Weitere Maßnahmen und Benachrichtigungen', o: [['verkehr', 'Unfallstelle abgesichert'], ['eigentum', 'Eigentumssicherung'], ['vk', 'VK informiert'], ['sta', 'StA informiert'], ['sbl', 'Straßenbaulastträger informiert'], ['svb', 'Straßenverkehrsbehörde informiert'], ['anschluss', 'Anschlussermittlungen veranlasst']] },
-        { k: 'massnahmen.weiteres', t: 'area', l: 'Sonstiges (ganze Sätze)', ph: 'Der Bauhof wurde gebeten, den beschädigten Poller zu sichern.', rows: 2 },
-        { k: 'massnahmen.einsatzende', t: 'time', l: 'Einsatzende (Ende der Maßnahmen am Unfallort)', w: 'half', q: 'jetzt' }
+        { k: 'massnahmen.weiteres', t: 'area', l: 'Sonstiges (ganze Sätze)', ph: 'Der Bauhof wurde gebeten, den beschädigten Poller zu sichern.', rows: 2 }
       ]
     },
 
     /* ---------- Phase 9: Bewertung ---------- */
     {
-      id: 'bewertung', phase: 'Bewertung', title: 'Deutung & vermutlicher Hergang', lead: 'Eigene Schlussfolgerungen – Anlage 6, Punkte 4.1 bis 4.3', gen: ['4.1', '4.2', '4.3'],
+      id: 'bewertung', phase: 'Bewertung', title: 'Deutung & vermutlicher Hergang', lead: 'Eigene Schlussfolgerungen – Deutung, Wahrnehmbarkeit, Hergang und Widersprüche', gen: ['deutung', 'bemerken', 'hergang', 'wider'],
       fields: [
         { k: 'bewertung.hergangArt', t: 'choice', l: 'Das Spurenbild spricht für …', o: d => [['rangieren', 'Rangieren / Ein- oder Ausparken'], ['vorbeifahrt', 'Streifkontakt bei Vorbeifahrt'], ['tuer', 'Anschlagen einer Fahrzeugtür'], ['wagen', 'Einkaufswagen / Handwagen'], ...(fahrend(d) || !istFahrzeug(d) ? [['auffahren', 'Auffahren / Anfahren']] : []), ['unklar', 'Nicht eindeutig']] },
         { k: 'bewertung.uebereinstimmung', t: 'choice', l: 'Aussagen und Spurenbild …', o: [['stimmig', 'stimmen überein'], ['teils', 'stimmen teilweise überein'], ['widerspruch', 'widersprechen sich'], ['keine', 'keine Aussagen vorhanden']] },
@@ -1087,46 +1218,112 @@
    */
   const autoAn = d => get(d, 'vo.weiter') === 'auto';
 
+  /* ---------- Zeugen im Vor-Ort-Modus: wie in den Schilderungen – Person, Belehrung, Aussage, gezielte Fragen ---------- */
+  const zl = d => arr(get(d, 'zeugen')).filter(z => z && typeof z === 'object');
+  const einZ = d => { const L = zl(d); return L.length === 1 ? L[0] : null; };
+  const zSah = d => zl(d).some(z => z.art !== 'nachher');
+  const ZS = k => FELD.zeugen.sub.find(f => (k === 'aktion' ? f.t === 'aktion' : f.k === k));
+  /** Die Zeugenliste mit anderen Fragen je Karte (fixed: keine neuen Karten, only: welche Karten). */
+  const zKarten = (sub, only) => F('zeugen', { when: null, fixed: true, min1: null, only: only || null, sub });
+  const beschrVo = { t: 'aktion', qid: 'vo', l: 'Ausführlich beschreiben', h: 'Öffnet die Personen- bzw. Fahrzeugbeschreibung – mit Wahllichtbildvorlage. „Weiter“ führt hierher zurück. Beschreibt eine Zeugin, nimmst du es besser gleich bei ihr auf.', o: d => [['pb', 'Personenbeschreibung', beschrOpt(d, 'pb').length ? 'ansehen und ergänzen' : 'mit Wahllichtbildvorlage', { da: beschrOpt(d, 'pb').length > 0 }], ['fz', 'Fahrzeugbeschreibung', beschrOpt(d, 'fz').length ? 'ansehen und ergänzen' : 'Marke, Aufbau, Besonderheiten', { da: beschrOpt(d, 'fz').length > 0 }]] };
+
   const VO = [
     /* ---------- Start: ein Tipp, Zeitstempel sitzt ---------- */
     {
       id: 'vo_wahl', phase: 'Start', title: 'Verkehrsunfallflucht', ohneWeiter: true, luft: true, gen: ['kurz'], when: d => !modus(d),
-      lead: 'Stehst du gerade an der Unfallstelle? Ein Tipp startet die Aufnahme und hält die Eintreffzeit fest.',
+      lead: 'Stehst du gerade an der Unfallstelle? Ein Tipp startet die Aufnahme.',
       fields: [{
         t: 'preset', gross: true, o: [
-          ['Unfallaufnahme starten', { 'meta.modus': 'vorort' }, 'Wir sind vor Ort · Eintreffzeit ist jetzt · danach Frage für Frage', { call: 'voStart', toast: 'Aufnahme läuft – Eintreffzeit gesetzt', haupt: true }],
+          ['Unfallaufnahme starten', { 'meta.modus': 'vorort' }, 'Wir sind vor Ort · danach Frage für Frage, das Eilige zuerst', { call: 'voStart', toast: 'Aufnahme läuft', haupt: true }],
           ['Ausführliche Maske', { 'meta.modus': 'voll' }, 'Wie bisher – auch für die Aufnahme auf der Wache, beschädigte Sachen und Unfälle im fließenden Verkehr', { toast: 'Ausführliche Maske' }]
         ]
       }]
     },
 
-    /* ---------- Aufnahme: wer nimmt auf, wer steht vor dir ---------- */
+    /* ---------- Aufnahme: wer nimmt auf, wer steht vor dir, was kann verloren gehen ---------- */
     {
-      id: 'vo_team', phase: 'Aufnahme', luft: true, gen: ['6.2'],
-      title: d => (eintreff(d) ? `Aufnahme läuft seit ${eintreff(d)} Uhr` : 'Aufnahme läuft'),
-      lead: 'Wer nimmt auf? Trag dich und deine Streifenpartnerin oder deinen Streifenpartner ein.',
+      id: 'vo_team', phase: 'Aufnahme', luft: true, gen: ['einsatz'], title: 'Wer nimmt auf?',
+      lead: 'Trag dich und deine Streifenpartnerin oder deinen Streifenpartner ein.',
       fields: [
         F('einsatz.kraefte', { l: 'Du und deine Streife' }),
-        F('einsatz.eintreffZeit', { l: 'Eintreffzeit an der Unfallstelle', when: null, req: true }),
-        F('einsatz.datum', { l: 'Datum' }),
         { k: 'vo.weiter', t: 'choice', l: 'Blättern', h: 'Von selbst: Sobald alles auf einer Seite beantwortet ist, kommt die nächste Frage. Gilt auch für deine nächsten Unfallfluchten.', o: [['knopf', 'nur mit „Weiter“'], ['auto', 'von selbst nach der Antwort']] },
         { t: 'preset', l: 'Anderer Fall?', o: [['Zur ausführlichen Maske', { 'meta.modus': 'voll' }, 'Sache beschädigt, fließender Verkehr oder Aufnahme auf der Wache', { toast: 'Ausführliche Maske – deine Angaben bleiben erhalten' }]] }
       ]
     },
     {
-      id: 'vo_person', phase: 'Aufnahme', luft: true, gen: ['3.1'], title: 'Wer steht vor dir?',
+      id: 'vo_person', phase: 'Aufnahme', luft: true, gen: ['ub'], title: 'Wer steht vor dir?',
       lead: 'Nur Anrede und Nachname. Geburtsdatum, Anschrift und Telefon kommen später, wenn du den Ausweis in der Hand hast.',
       fields: [{ k: 'gesch', t: 'person', l: 'Meldende Person', fields: ['geschlecht', 'nachname'] }]
     },
     {
-      id: 'vo_belehrung', phase: 'Aufnahme', luft: true, auto: autoAn, gen: ['3.1'],
-      title: d => `${cap(werA(d))} belehren`, lead: 'Zeugenschaftliche Belehrung vor der Befragung.',
-      fields: [F('gesch.belehrt', { w: null }), F('gesch.belehrtVon', { w: null })]
+      id: 'vo_erst', phase: 'Aufnahme', luft: true, auto: autoAn, gen: ['zeugen', 'deutung'], title: 'Was kann verloren gehen?',
+      lead: d => `Das Eilige zuerst – frag ${werA(d)}: Gibt es Zeugen, die gleich weg sind? Und Hinweise auf den Flüchtigen für die Fahndung?`,
+      fields: [
+        F('zg.vorhanden', { l: 'Zeugen vor Ort oder bekannt?', h: 'Auch wer nur etwas gehört hat. Sie kommen als Nächstes – vor der Schilderung.' }),
+        F('taeter.hinweise', { l: 'Hinweise auf den Verursacher?', h: 'Kennzeichen, Fahrzeug, Person am Steuer, Zettel am Fahrzeug, abgefallene Teile …' })
+      ]
     },
 
-    /* ---------- Schilderung: die Fragen in der Reihenfolge des Gesprächs ---------- */
+    /* ---------- Eilt: Fahndung – Fahrzeug, Fluchtrichtung, Halter, Person am Steuer ---------- */
     {
-      id: 'vo_abgestellt', phase: 'Schilderung', luft: true, gen: ['3.1'],
+      id: 'vo_flucht', phase: 'Eilt', luft: true, gen: ['deutung'], when: hinweise, title: 'Das flüchtige Fahrzeug',
+      lead: 'Für die Fahndung: Was ist bekannt – auch Teile des Kennzeichens?',
+      fields: [F('taeter.fz', { when: null }), F('taeter.fz.fluchtrichtung'), F('taeter.fz.besonderheiten', { l: 'Besonderheiten (optional)' })]
+    },
+    {
+      id: 'vo_fahndung', phase: 'Eilt', luft: true, auto: autoAn, gen: ['mass'], when: hinweise,
+      title: d => (has(get(d, 'taeter.fz.kz')) ? 'Fahndung und Halterabfrage' : 'Fahndung'),
+      lead: d => (has(get(d, 'taeter.fz.kz')) ? `Kennzeichen ${S(get(d, 'taeter.fz.kz')).toUpperCase()} – die Halterabfrage gleich mit.` : 'Nahbereich oder Funkfahndung über die Leitstelle?'),
+      fields: [F('taeter.ermittlung.fahndung'), F('taeter.ermittlung.fahndungArt'), F('taeter.ermittlung.halterabfrage'), F('taeter.ermittlung.halterErgebnis')]
+    },
+    {
+      id: 'vo_beschreibung', phase: 'Eilt', luft: true, gen: ['deutung'], when: hinweise, title: 'Wer saß am Steuer?',
+      lead: 'Die Eckdaten für die Fahndung. Ausführlich beschreiben – mit Wahllichtbildvorlage – geht hier oder gleich bei der Zeugin, die beschreibt.',
+      fields: [F('taeter.personen.anzahl'), F('taeter.personen.fahrer'), beschrVo, F('taeter.personen.beschreibung'), F('taeter.personen.wiedererkennen')]
+    },
+
+    /* ---------- Zeugen: Person, Standort, Belehrung, Aussage, gezielte Fragen – bevor sie gehen ---------- */
+    {
+      id: 'vo_zeugenliste', phase: 'Zeugen', luft: true, gen: ['zeugen'], when: zeugenJa, title: 'Wer hat etwas mitbekommen?',
+      lead: 'Name und Telefon zuerst – Geburtsdatum und Anschrift kommen später mit dem Ausweis.',
+      fields: [F('zeugen', { when: null, sub: [{ k: 'p', t: 'person', l: 'Person', fields: ['geschlecht', 'nachname', 'vorname', 'tel'] }, ZS('mitteiler'), ZS('art')] })]
+    },
+    {
+      id: 'vo_zeugen_wo', phase: 'Zeugen', luft: true, gen: ['zeugen'], when: d => zeugenJa(d) && zSah(d),
+      title: d => (einZ(d) ? `Wo war ${zName(einZ(d))}?` : 'Wo waren die Zeugen?'), lead: 'Zum Unfallzeitpunkt: Standort, Entfernung und Sicht.',
+      fields: [zKarten([ZS('standort'), ZS('entfernung'), ZS('sicht')], (d, it) => it.art !== 'nachher')]
+    },
+    {
+      id: 'vo_zeugen_bel', phase: 'Zeugen', luft: true, auto: autoAn, gen: ['zeugen'], when: zeugenJa,
+      title: d => (einZ(d) ? `${cap(zName(einZ(d)))} belehren` : 'Zeugen belehren'), lead: 'Zeugenschaftliche Belehrung vor der Befragung.',
+      fields: [zKarten([ZS('belehrt'), ZS('belehrtVon'), ZS('gegen')])]
+    },
+    {
+      id: 'vo_zeugen_aussage', phase: 'Zeugen', luft: true, gen: ['zeugen'], when: zeugenJa,
+      title: d => (einZ(d) ? `Was hat ${zName(einZ(d))} geschildert?` : 'Was haben die Zeugen geschildert?'),
+      lead: 'In indirekter Rede, der Satzanfang steht schon da. Die gezielten Fragen kommen auf der nächsten Seite.',
+      fields: [zKarten([ZS('angaben')])]
+    },
+    {
+      id: 'vo_zeugen_bem', phase: 'Zeugen', luft: true, gen: ['zeugen', 'bemerken'], when: d => zeugenJa(d) && zSah(d),
+      title: d => `Musste ${fahrerKl(d)} den Unfall bemerken?`,
+      lead: d => `Gezielt nachfragen${einZ(d) ? ' bei ' + zName(einZ(d)) : ''}: Geräusch, Erschütterung, Reaktion am Steuer. Was schon in der Aussage steht, übernimmt der Vorschlag oben.`,
+      fields: [zKarten(bemFelder('bem', (d, it) => it.angaben, () => true).filter(f => f.t !== 'head'), (d, it) => it.art !== 'nachher')]
+    },
+    {
+      id: 'vo_zeugen_rest', phase: 'Zeugen', luft: true, gen: ['zeugen'], when: zeugenJa, title: 'Beschreibung, Aufnahmen, Erreichbarkeit',
+      lead: d => (einZ(d) ? `Beschreibt ${zName(einZ(d))} die Person am Steuer oder das Fahrzeug? Dann hier aufnehmen – mit Wahllichtbildvorlage.` : 'Wer die Person am Steuer oder das Fahrzeug beschreibt: bei ihr oder ihm aufnehmen – mit Wahllichtbildvorlage.'),
+      fields: [zKarten([ZS('pb'), ZS('fz'), ZS('aktion'), ZS('wiedererkennen'), ZS('medien'), ZS('medienGesichert'), ZS('erreichbar')])]
+    },
+
+    /* ---------- Schilderung der geschädigten Person: die Fragen in der Reihenfolge des Gesprächs ---------- */
+    {
+      id: 'vo_belehrung', phase: 'Schilderung', luft: true, auto: autoAn, gen: ['ub'],
+      title: d => `${cap(werA(d))} belehren`, lead: 'Zeugenschaftliche Belehrung vor der Befragung.',
+      fields: [F('gesch.belehrt', { w: null }), F('gesch.belehrtVon', { w: null }), F('gesch.gegen')]
+    },
+    {
+      id: 'vo_abgestellt', phase: 'Schilderung', luft: true, gen: ['ub'],
       title: d => `Wann wurde ${fzN(d)} abgestellt?`, lead: d => `Die erste Frage an ${werA(d)}.`,
       fields: [
         F('zeit.vonDatum', { l: 'Abgestellt am', q: 'heute', when: null }),
@@ -1136,7 +1333,7 @@
       ]
     },
     {
-      id: 'vo_bemerkt', phase: 'Schilderung', luft: true, gen: ['3.1'],
+      id: 'vo_bemerkt', phase: 'Schilderung', luft: true, gen: ['ub'],
       title: d => `Wann hat ${werN(d)} den Schaden bemerkt?`,
       lead: d => (has(get(d, 'zeit.vonDatum')) || has(get(d, 'zeit.vonZeit')) ? `Abgestellt ${C.when(get(d, 'zeit.vonDatum'), get(d, 'zeit.vonZeit'))}.` : 'Die Abstellzeit fehlt noch – sie steht eine Seite zurück.'),
       fields: [
@@ -1146,12 +1343,22 @@
       ]
     },
     {
-      id: 'vo_aufmerksam', phase: 'Schilderung', luft: true, auto: autoAn, gen: ['3.1'],
+      id: 'vo_aufmerksam', phase: 'Schilderung', luft: true, auto: autoAn, gen: ['ub'],
       title: d => `Wie ist ${werN(d)} auf den Schaden aufmerksam geworden?`,
-      fields: [F('gesch.aufmerksam', { l: 'Aufmerksam geworden', when: null, o: [['selbst', 'Bei der Rückkehr selbst bemerkt'], ['zeuge', 'Durch einen Zeugen'], ['nachbar', 'Durch Nachbarn / Anwohner'], ['zettel', 'Durch einen Zettel am Fahrzeug'], ['geraeusch', 'Anstoßgeräusch gehört'], ['beobachtet', 'Unfall selbst beobachtet']] })]
+      lead: 'Ein Zeuge oder ein Zettel zählt gleich mit: als Zeuge bzw. als Hinweis auf den Verursacher.',
+      fields: [{
+        t: 'preset', o: d => [
+          ['Bei der Rückkehr selbst bemerkt', { 'gesch.aufmerksam': 'selbst' }, '', STILL],
+          ['Durch einen Zeugen', { 'gesch.aufmerksam': 'zeuge', 'zg.vorhanden': 'ja' }, zeugenJa(d) ? '' : 'Die Zeugen-Folien kommen dazu', STILL],
+          ['Durch Nachbarn / Anwohner', { 'gesch.aufmerksam': 'nachbar' }, '', STILL],
+          ['Durch einen Zettel am Fahrzeug', { 'gesch.aufmerksam': 'zettel', 'taeter.hinweise': 'ja', 'taeter.verhalten.zettel': 'ja' }, 'Zählt als Hinweis auf den Verursacher', STILL],
+          ['Anstoßgeräusch gehört', { 'gesch.aufmerksam': 'geraeusch' }, '', STILL],
+          ['Unfall selbst beobachtet', { 'gesch.aufmerksam': 'beobachtet', 'taeter.hinweise': 'ja' }, 'Zählt als Hinweis – die Schilderung in eigenen Worten', STILL]
+        ]
+      }]
     },
     {
-      id: 'vo_zwischen', phase: 'Schilderung', luft: true, auto: autoAn, gen: ['3.1'],
+      id: 'vo_zwischen', phase: 'Schilderung', luft: true, auto: autoAn, gen: ['ub'],
       title: d => `Wo war ${werN(d)} in der Zwischenzeit?`,
       lead: d => (zeitraum(d) ? `Also ${zeitraum(d)}.` : 'Zwischen dem Abstellen und der Feststellung des Schadens.'),
       fields: [
@@ -1160,12 +1367,12 @@
       ]
     },
     {
-      id: 'vo_kontrolle', phase: 'Schilderung', luft: true, auto: autoAn, gen: ['3.1'], when: d => !eigeneWorte(d),
+      id: 'vo_kontrolle', phase: 'Schilderung', luft: true, auto: autoAn, gen: ['ub'], when: d => !eigeneWorte(d),
       title: d => `Hat ${werN(d)} ${fzA(d)} zwischendurch gesehen?`, lead: 'Eine Zwischenkontrolle grenzt den Unfallzeitraum ein.',
       fields: [F('gesch.zwischenzeit', { l: 'Zwischendurch am Fahrzeug gewesen?', when: null }), F('gesch.zwischenzeitText', { when: d => get(d, 'gesch.zwischenzeit') === 'ja' })]
     },
     {
-      id: 'vo_vorher', phase: 'Schilderung', luft: true, auto: autoAn, gen: ['3.1'],
+      id: 'vo_vorher', phase: 'Schilderung', luft: true, auto: autoAn, gen: ['ub'],
       title: d => `War ${fzN(d)} beim Abstellen unbeschädigt?`, lead: d => `Stand laut ${werD(d)}: Gab es an der Stelle schon ältere Schäden?`,
       fields: [{
         t: 'preset', gross: true, o: [
@@ -1176,7 +1383,7 @@
       }]
     },
     {
-      id: 'vo_veraendert', phase: 'Schilderung', luft: true, auto: autoAn, gen: ['1.3'],
+      id: 'vo_veraendert', phase: 'Schilderung', luft: true, auto: autoAn, gen: ['eintreff'],
       title: 'Wurde seit der Feststellung etwas verändert?',
       lead: d => `Hat ${werN(d)} ${fzA(d)} bewegt, Teile aufgesammelt oder etwas abgewischt?`,
       fields: [
@@ -1185,23 +1392,22 @@
       ]
     },
     {
-      id: 'vo_hinweise', phase: 'Schilderung', luft: true, auto: autoAn, gen: ['3.1'],
-      title: 'Gibt es Hinweise auf den Verursacher?',
-      lead: d => `Hat ${werN(d)} etwas Verdächtiges bemerkt – einen Zettel, Zeugen, ein auffälliges Fahrzeug?`,
+      id: 'vo_hinweise', phase: 'Schilderung', luft: true, auto: autoAn, gen: ['ub', 'deutung'],
+      title: d => `Hat ${werN(d)} selbst etwas Verdächtiges bemerkt?`,
+      lead: 'Einen Zettel, ein auffälliges Fahrzeug, eine Person in der Nähe?',
       fields: [
         { t: 'info', when: d => ['zeuge', 'zettel', 'beobachtet'].includes(get(d, 'gesch.aufmerksam')) && !hinweise(d), text: d => ({ zeuge: `${cap(werN(d))} wurde durch einen Zeugen aufmerksam – das ist in aller Regel ein Hinweis.`, zettel: 'Ein Zettel am Fahrzeug ist ein Hinweis auf den Verursacher.', beobachtet: `${cap(werN(d))} hat den Unfall selbst beobachtet – das ist ein Hinweis.` }[get(d, 'gesch.aufmerksam')]) },
-        { t: 'info', when: d => hinweise(d) && get(d, 'gesch.verdacht') === 'nein', text: d => `Hinweise haben sich später aus dem Umfeld ergeben; ${werN(d)} selbst hat nichts bemerkt. In der Schilderung bleibt es bei „keine Hinweise“.` },
         {
-          t: 'preset', gross: true, o: [
-            ['Nein, keine Hinweise', { 'taeter.hinweise': 'nein', 'gesch.verdacht': 'nein' }, 'Nichts Verdächtiges bemerkt – es bleibt beim Standardtext', STILL],
-            ['Ja, es gibt Hinweise', { 'taeter.hinweise': 'ja', 'gesch.verdacht': null }, 'Die Fragen zum Verursacher kommen später dazu', STILL]
+          t: 'preset', gross: true, o: d => [
+            ['Nein, nichts bemerkt', hinweise(d) ? { 'gesch.verdacht': 'nein' } : { 'gesch.verdacht': 'nein', 'taeter.hinweise': 'nein' }, hinweise(d) ? 'Die Hinweise kommen von anderen – in der Schilderung steht „keine eigenen Beobachtungen“' : 'Es bleibt beim Standardtext', STILL],
+            ['Ja, etwas bemerkt', { 'gesch.verdacht': null, 'taeter.hinweise': 'ja' }, hinweise(d) ? 'Gehört dann in die Schilderung' : 'Die Fragen zum flüchtigen Fahrzeug kommen dazu', STILL]
           ]
         },
         F('taeter.quelle', { when: d => hinweise(d) && get(d, 'gesch.verdacht') !== 'nein' })
       ]
     },
     {
-      id: 'vo_schilderung', phase: 'Schilderung', luft: true, gen: ['3.1'],
+      id: 'vo_schilderung', phase: 'Schilderung', luft: true, gen: ['ub'],
       title: d => `Schilderung ${werG(d)}`,
       lead: d => (eigeneWorte(d) ? 'Hier braucht es eigene Worte – in indirekter Rede.' : 'Der Standardtext aus deinen Antworten. Vorlesen, ergänzen oder in eigene Worte fassen.') + (has(get(d, 'ort.strasse')) ? '' : ' Die Örtlichkeit folgt gleich, der Platzhalter füllt sich dann von selbst.'),
       fields: [
@@ -1211,276 +1417,278 @@
         F('gesch.modus', { l: 'Lieber in eigenen Worten?', h: null, o: [['abgestellt', 'Textbaustein aus den Antworten'], ['frei', 'Eigene Schilderung']], when: d => get(d, 'gesch.aufmerksam') !== 'beobachtet' })
       ]
     },
-
-    /* ---------- Unfallort: Anschrift, Fläche, Stellung des Fahrzeugs, Straße, Wetter ---------- */
     {
-      id: 'vo_adresse', phase: 'Unfallort', luft: true, gen: ['2.1'], title: 'Wo sind wir?',
+      id: 'vo_gesch_bem', phase: 'Schilderung', luft: true, gen: ['ub', 'bemerken'], when: geschSah,
+      title: d => `Musste ${fahrerKl(d)} den Unfall bemerken?`,
+      lead: d => `${cap(werN(d))} hat den Unfall selbst wahrgenommen – gezielt nachfragen: Geräusch, Erschütterung, Reaktion am Steuer.`,
+      fields: [...bemFelder('gesch.bem', d => get(d, 'gesch.freitext'), () => true).filter(f => f.t !== 'head'), F('gesch.pb'), F('gesch.fz'), { t: 'aktion', qid: 'gesch', l: 'Beschreibung aufnehmen', o: d => beschrAktion(werKurz(d), 'gesch.', { pb: arr(get(d, 'gesch.pb')), fz: arr(get(d, 'gesch.fz')) }) }]
+    },
+    {
+      id: 'vo_verhalten', phase: 'Schilderung', luft: true, gen: ['bemerken', 'deutung'], when: hinweise,
+      title: d => `Was tat ${fahrerKl(d)} noch?`, lead: 'Aufforderung zu bleiben, Zettel, Tempo, Auffälligkeiten – was davon bekannt ist.',
+      fields: [F('taeter.verhalten.aufgefordert'), F('taeter.verhalten.aufgefordertVon'), F('taeter.verhalten.zettel'), F('taeter.verhalten.zettelText'), F('taeter.verhalten.tempo'), F('taeter.verhalten.alkohol'), F('taeter.verhalten.alkoholText')]
+    },
+
+    /* ---------- Unfallort: Anschrift, Fläche, Stellung des Fahrzeugs ---------- */
+    {
+      id: 'vo_adresse', phase: 'Unfallort', luft: true, gen: ['ort'], title: 'Wo sind wir?',
       lead: 'Straße antippen – Postleitzahl und Ort kommen aus dem Verzeichnis für den Kreis Gütersloh, der Ortsteil zum Antippen.',
       fields: [{ k: 'ort', t: 'adresse', l: 'Unfallörtlichkeit', req: true }]
     },
     {
-      id: 'vo_flaeche', phase: 'Unfallort', luft: true, auto: autoAn, gen: ['2.1'], title: 'Was ist das für eine Fläche?',
+      id: 'vo_flaeche', phase: 'Unfallort', luft: true, auto: autoAn, gen: ['ort'], title: 'Was ist das für eine Fläche?',
       lead: d => (adrKurz(d) ? `${adrKurz(d)} – Straße, Parkplatz oder Parkhaus?` : 'Straße, Parkplatz oder Parkhaus?'),
       fields: [F('ort.art', { l: 'Art der Fläche', o: [['strasse', 'Straße'], ['parkplatz', 'Parkplatz'], ['parkhaus', 'Parkhaus / Tiefgarage'], ['sonst', 'Sonstige Fläche']] })]
     },
     {
-      id: 'vo_zugang', phase: 'Unfallort', luft: true, gen: ['2.1'], when: d => has(artFl(d)) && !istStrasse(d),
+      id: 'vo_zugang', phase: 'Unfallort', luft: true, gen: ['ort'], when: d => has(artFl(d)) && !istStrasse(d),
       title: d => ({ parkplatz: 'Zu wem gehört der Parkplatz?', parkhaus: 'Zu wem gehört das Parkhaus?' }[artFl(d)] || 'Zu wem gehört die Fläche?'),
       lead: 'Und: Kommt dort jeder hin? Nur dann ist es öffentlicher Verkehrsraum im Sinne des § 142 StGB.',
       fields: [F('ort.zugehoerigkeit', { l: 'Zugehörigkeit', sugg: zuSugg }), F('ort.oeffentlich', { l: 'Für jedermann zugänglich?' })]
     },
     {
-      id: 'vo_parkpos', phase: 'Unfallort', luft: true, auto: autoAn, gen: ['3.1'],
+      id: 'vo_parkpos', phase: 'Unfallort', luft: true, auto: autoAn, gen: ['fz', 'ub'],
       title: d => `Wie stand ${fzN(d)}?`,
       lead: d => ({ strasse: 'Am Fahrbahnrand: längs, quer, schräg oder in einer Bucht?', parkplatz: 'Auf dem Parkplatz: markierter Stellplatz oder frei auf der Fläche?', parkhaus: 'Im Parkhaus: auf einem markierten Stellplatz?' }[artFl(d)] || 'Parkposition und Richtung.'),
       fields: [F('ub02.park.ordnung', { o: parkOpt }), F('ub02.park.richtung', { w: null }), F('ub02.park.seite', { w: null })]
     },
     {
-      id: 'vo_beladen', phase: 'Unfallort', luft: true, auto: autoAn, gen: ['2.3'],
+      id: 'vo_beladen', phase: 'Unfallort', luft: true, auto: autoAn, gen: ['fz'],
       title: d => `War ${fzN(d)} beladen oder besetzt?`, lead: 'Aus dem Fragebogen zur Verkehrsunfallflucht.',
       fields: [F('ub02.park.beladen', { l: 'Beladen oder besetzt?', w: null }), F('ub02.park.beladenText')]
     },
     {
-      id: 'vo_lage', phase: 'Unfallort', luft: true, gen: ['2.1'], title: 'Wo genau ist die Unfallstelle?',
+      id: 'vo_lage', phase: 'Unfallort', luft: true, gen: ['ort'], title: 'Wo genau ist die Unfallstelle?',
       lead: d => (adrKurz(d) ? `${adrKurz(d)} – jetzt die genaue Stelle.` : 'Die genaue Stelle an der Örtlichkeit.'),
       fields: [F('ort.position', { l: 'Genaue Lage', sugg: lageSugg })]
     },
-    {
-      id: 'vo_str_art', phase: 'Unfallort', luft: true, gen: ['2.1'], when: istStrasse,
-      title: d => (has(get(d, 'ort.strasse')) ? `${S(get(d, 'ort.strasse'))}: Was für eine Straße?` : 'Was für eine Straße?'),
-      lead: 'Ein Tipp füllt das Übliche für Tempo, Fahrstreifen und Verlauf. Auf den nächsten Seiten änderst du nur noch, was abweicht.',
-      fields: [schnell('strasse'), F('ort.lage', { w: null }), F('ort.strassentyp')]
-    },
-    {
-      id: 'vo_str_tempo', phase: 'Unfallort', luft: true, auto: autoAn, gen: ['2.1'], when: istStrasse, title: 'Welches Tempo gilt dort?',
-      lead: d => ({ innerorts: 'Innerorts – ohne Schild gelten 50 km/h.', ausserorts: 'Außerorts – ohne Schild gelten 100 km/h.' }[get(d, 'ort.lage')] || 'Zulässige Höchstgeschwindigkeit an der Unfallstelle.'),
-      fields: [F('ort.tempo', { w: null }), F('ort.tempoGrund')]
-    },
-    {
-      id: 'vo_str_fahrbahn', phase: 'Unfallort', luft: true, auto: autoAn, gen: ['2.1'], when: istStrasse, title: 'Fahrstreifen und Parken',
-      lead: d => (PARK[get(d, 'ub02.park.ordnung')] ? `${cap(fzN(d))} stand ${PARK[get(d, 'ub02.park.ordnung')]} – wird dort allgemein so geparkt?` : 'Wie ist die Fahrbahn aufgeteilt, und wie wird am Rand geparkt?'),
-      fields: [F('ort.fahrstreifen', { w: null }), F('ort.trennung'), F('ort.parkordnung')]
-    },
-    {
-      id: 'vo_str_verlauf', phase: 'Unfallort', luft: true, gen: ['2.1'], when: istStrasse, title: 'Wie verläuft die Straße?', lead: 'Verlauf und Höhenprofil an der Unfallstelle.',
-      fields: [F('ort.verlauf', { w: null }), F('ort.steigung', { w: null }), F('ort.fahrtrichtung', { ph: 'Innenstadt' })]
-    },
-    {
-      id: 'vo_str_bes', phase: 'Unfallort', luft: true, gen: ['2.1'], when: istStrasse, title: 'Besonderheiten an der Stelle?', lead: 'Nichts davon? Einfach weiter.',
-      fields: [F('ort.besonderheiten', { l: 'Vorhanden ist' })]
-    },
-    {
-      id: 'vo_licht', phase: 'Unfallort', luft: true, gen: ['2.1'], title: 'Licht und Wetter',
-      lead: d => `Ein Tipp setzt Licht, Niederschlag, Nässe und Sicht${aufnahmeZeit(d) ? ' – passend zu ' + aufnahmeZeit(d) + ' Uhr' : ''}. Die Einzelheiten folgen auf den nächsten Seiten.`,
-      fields: [{ t: 'preset', l: 'Schnellwahl', o: d => C.verhSchnellwahl(C.lichtVorschlag(get(d, 'einsatz.datum'), aufnahmeZeit(d))) }, F('ort.licht'), F('ort.beleuchtung'), F('ort.himmel')]
-    },
-    {
-      id: 'vo_wetter', phase: 'Unfallort', luft: true, gen: ['2.1'], title: 'Niederschlag und Temperatur', lead: 'So, wie es jetzt bei der Aufnahme ist.',
-      fields: [F('ort.nsArt'), F('ort.nsStaerke', { w: null }), F('ort.nsZeit', { w: null }), F('ort.temp', { w: null })]
-    },
-    {
-      id: 'vo_wind', phase: 'Unfallort', luft: true, gen: ['2.1'], title: 'Nebel und Wind', lead: 'Nur, wenn es eine Rolle spielt – sonst einfach weiter.',
-      fields: [F('ort.nebel'), F('ort.sichtweite', { w: null }), F('ort.wind'), F('ort.boeig', { w: null }), F('ort.windRichtung')]
-    },
-    {
-      id: 'vo_boden', phase: 'Unfallort', luft: true, auto: autoAn, gen: ['2.1'],
-      title: d => (strOderOffen(d) ? 'Wie ist die Fahrbahn?' : 'Wie ist der Boden?'),
-      lead: d => (has(get(d, 'ort.naesse')) ? 'Die Nässe ist aus der Schnellwahl vorbelegt – nur ändern, wenn es nicht stimmt.' : 'Belag und Nässe.'),
-      fields: [F('ort.belag'), F('ort.naesse')]
-    },
-    {
-      id: 'vo_winter', phase: 'Unfallort', luft: true, gen: ['2.1'], when: winterlich, title: 'Winterglätte?',
-      lead: d => (num(get(d, 'ort.temp')) != null ? `Bei ${String(num(get(d, 'ort.temp'))).replace('.', ',').replace('-', '−')} °C: Ist es glatt? Nichts davon – einfach weiter.` : 'Um diese Jahreszeit: Ist es glatt? Nichts davon – einfach weiter.'),
-      fields: [F('ort.winter'), F('ort.schneehoehe', { w: null }), F('ort.winterdienst')]
-    },
-    {
-      id: 'vo_decke', phase: 'Unfallort', luft: true, gen: ['2.1'],
-      title: d => (strOderOffen(d) ? 'Zustand der Fahrbahn' : 'Zustand des Belags'), lead: 'Schäden, Markierungen, Verschmutzung. Unauffällig? Dann weiter.',
-      fields: [F('ort.decke'), F('ort.markierung'), F('ort.schmutz'), F('ort.schmutzGlatt', { w: null })]
-    },
-    {
-      id: 'vo_sicht', phase: 'Unfallort', luft: true, auto: autoAn, gen: ['2.1'], title: 'Wie ist die Sicht?',
-      lead: d => (['dunkel', 'morgen', 'abend'].includes(get(d, 'ort.licht')) ? 'Bei Dunkelheit oder Dämmerung zählt auch die Beleuchtung.' : 'Sichtverhältnisse an der Unfallstelle.'),
-      fields: [F('ort.sicht'), F('ort.sichtGrund'), F('ort.sonneRichtung'), F('ort.sichtText')]
-    },
-    {
-      id: 'vo_verkehr', phase: 'Unfallort', luft: true, gen: ['2.1'], title: 'Wie viel ist los?', lead: 'Verkehr, Fußgänger und die Belegung der Parkplätze bei der Aufnahme.',
-      fields: [F('ort.verkehr'), F('ort.verkehrAnlass'), F('ort.fussRad'), F('ort.parken')]
-    },
 
-    /* ---------- Fahrzeug & Schaden ---------- */
+    /* ---------- Fahrzeug & Schaden – solange das Fahrzeug noch dasteht ---------- */
     {
-      id: 'vo_fz', phase: 'Fahrzeug', luft: true, gen: ['2.3'], title: 'Das beschädigte Fahrzeug', lead: 'Art, Marke, Farbe und Kennzeichen – am einfachsten vom Fahrzeugschein.',
+      id: 'vo_fz', phase: 'Fahrzeug', luft: true, gen: ['fz'], title: 'Das beschädigte Fahrzeug', lead: 'Art, Marke, Farbe und Kennzeichen – am einfachsten vom Fahrzeugschein.',
       fields: [F('ub02.fz', { when: null })]
     },
     {
-      id: 'vo_rolle', phase: 'Fahrzeug', luft: true, auto: autoAn, gen: ['3.1'],
+      id: 'vo_rolle', phase: 'Fahrzeug', luft: true, auto: autoAn, gen: ['ub'],
       title: d => `Wem gehört ${fzN(d)}?`, lead: d => `Stellung ${werG(d)} zum Fahrzeug.`,
       fields: [F('gesch.rolle', { l: 'Stellung zum Fahrzeug', when: null }), F('gesch.firma', { ph: 'die Musterbau GmbH, Gütersloh' })]
     },
     {
-      id: 'vo_personalien', phase: 'Fahrzeug', luft: true, gen: ['3.1'],
-      title: d => `Personalien ${werG(d)}`, lead: 'Jetzt mit Ausweis: Vorname, Geburtsdatum, Anschrift und Telefon.',
-      fields: [{ k: 'gesch', t: 'person', l: 'Geschädigte/r (UB 02)', fields: PERSON_FIELDS }]
-    },
-    {
-      id: 'vo_teile', phase: 'Fahrzeug', luft: true, gen: ['2.3'], title: 'Was ist beschädigt?', lead: 'Beschädigte Teile antippen – danach erscheinen die Einzelheiten je Teil.',
+      id: 'vo_teile', phase: 'Fahrzeug', luft: true, gen: ['fz'], title: 'Was ist beschädigt?', lead: 'Beschädigte Teile antippen – danach erscheinen die Einzelheiten je Teil.',
       fields: [F('ub02.teile')]
     },
     {
-      id: 'vo_hoehe', phase: 'Fahrzeug', luft: true, gen: ['2.3', '3.1'], title: 'Wie hoch ist der Schaden?', lead: d => `Zwei Zahlen: die Schätzung ${werG(d)} und deine eigene.`,
+      id: 'vo_hoehe', phase: 'Fahrzeug', luft: true, gen: ['fz', 'ub'], title: 'Wie hoch ist der Schaden?', lead: d => `Zwei Zahlen: die Schätzung ${werG(d)} und deine eigene.`,
       fields: [F('gesch.schaden', { l: d => `Schätzung ${werG(d)} (€)` }), F('ub02.wert', { l: 'Deine Schätzung (€)' }), F('ub02.verdeckt')]
     },
     {
-      id: 'vo_alt', phase: 'Fahrzeug', luft: true, auto: autoAn, gen: ['2.3'], title: 'Siehst du Altschäden am Fahrzeug?',
+      id: 'vo_alt', phase: 'Fahrzeug', luft: true, auto: autoAn, gen: ['fz'], title: 'Siehst du Altschäden am Fahrzeug?',
       lead: d => ({ ja: `Laut ${werD(d)} war ${fzN(d)} vorher unbeschädigt – was siehst du selbst?`, unsicher: `${cap(werN(d))} war sich bei älteren Schäden nicht sicher – was siehst du selbst?`, nein: `${cap(werN(d))} hat ältere Schäden eingeräumt – lassen sie sich abgrenzen?` }[get(d, 'gesch.vorher')] || 'Dein eigener Eindruck am Fahrzeug.'),
       fields: [F('ub02.altschaden', { l: 'Altschäden insgesamt' }), F('ub02.altschadenText')]
     },
     {
-      id: 'vo_verbleib', phase: 'Fahrzeug', luft: true, auto: autoAn, gen: ['2.3'], title: d => `Was passiert mit ${fzD(d)}?`, lead: 'Fahrbereit, und wo bleibt das Fahrzeug?',
-      fields: [F('ub02.fahrbereit', { w: null }), F('ub02.verbleib')]
-    },
-    {
-      id: 'vo_weitere', phase: 'Fahrzeug', luft: true, auto: autoAn, gen: ['2.3', '2.5'], title: 'Wurde noch etwas beschädigt?', lead: 'Zum Beispiel ein daneben geparktes Fahrzeug mit passendem Schaden.',
+      id: 'vo_weitere', phase: 'Fahrzeug', luft: true, auto: autoAn, gen: ['fz'], title: 'Wurde noch etwas beschädigt?', lead: 'Zum Beispiel ein daneben geparktes Fahrzeug mit passendem Schaden.',
       fields: [F('ub02.weitere', { l: 'Weitere Fahrzeuge oder Sachen beschädigt?', h: null })]
     },
     {
-      id: 'vo_weitere2', phase: 'Fahrzeug', luft: true, gen: ['2.3', '2.5'], when: d => get(d, 'ub02.weitere') === 'ja', title: 'Weitere Schäden',
+      id: 'vo_weitere2', phase: 'Fahrzeug', luft: true, gen: ['fz'], when: d => get(d, 'ub02.weitere') === 'ja', title: 'Weitere Schäden',
       lead: 'Jedes weitere beschädigte Fahrzeug und jede Sache erhält eine eigene Ordnungsnummer (UB 03 …).',
       fields: [F('weitere')]
     },
 
     /* ---------- Spuren ---------- */
     {
-      id: 'vo_spurfix', phase: 'Spuren', luft: true, auto: autoAn, gen: ['2.3'], title: 'Spurfix-Folie aufgebracht?',
+      id: 'vo_spurfix', phase: 'Spuren', luft: true, auto: autoAn, gen: ['fz'], title: 'Spurfix-Folie aufgebracht?',
       lead: 'Zwei bis drei kleine Folien an den markanten Berührungspunkten reichen. Nur den Beschriftungsstreifen beschriften.',
       fields: [F('spuren.fz.spurfix', { l: 'Spurensicherungsfolie aufgebracht?' }), F('spuren.fz.spurfixAnzahl', { w: null }), F('spuren.fz.spurfixDoku')]
     },
     {
-      id: 'vo_lack', phase: 'Spuren', luft: true, auto: autoAn, gen: ['2.3'], title: 'Fremdlack gesichert?',
+      id: 'vo_lack', phase: 'Spuren', luft: true, auto: autoAn, gen: ['fz'], title: 'Fremdlack gesichert?',
       lead: d => (hatFremdlack(d) ? `Am Fahrzeug hast du Fremdlack erfasst${fremdlack(d).length ? ' (' + C.joinList(fremdlack(d)) + ')' : ''} – den jetzt gesondert sichern: schneiden oder ausheben, nicht schaben.` : 'Anriebe oder Splitter in die Pergamintüte – schneiden oder ausheben, nicht schaben.'),
       fields: [F('spuren.fz.lackprobe', { l: 'Fremdlack gesondert gesichert?', h: null }), F('spuren.fz.lackprobeArt', { w: null }), F('spuren.fz.eigenlack', { w: null })]
     },
     {
-      id: 'vo_fremdteile', phase: 'Spuren', luft: true, auto: autoAn, gen: ['2.3'], title: 'Teile vom Verursacherfahrzeug gefunden?', lead: 'Spiegelglas, Blinkerglas, Zierleiste, ein Stück vom Stoßfänger …',
+      id: 'vo_fremdteile', phase: 'Spuren', luft: true, auto: autoAn, gen: ['fz'], title: 'Teile vom Verursacherfahrzeug gefunden?', lead: 'Spiegelglas, Blinkerglas, Zierleiste, ein Stück vom Stoßfänger …',
       fields: [F('spuren.fz.fremdteile', { l: 'Fremdteile aufgefunden?', h: null }), F('spuren.fz.fremdteileText'), F('spuren.fz.fremdteileSicher', { w: null })]
     },
     {
-      id: 'vo_fotos', phase: 'Spuren', luft: true, auto: autoAn, gen: ['1.3', '2.3'], title: 'Fotos vom Schaden', lead: 'Erst die Übersicht, dann die Details mit Maßstab für die Anstoßhöhe.',
+      id: 'vo_fotos', phase: 'Spuren', luft: true, auto: autoAn, gen: ['eintreff', 'fz'], title: 'Fotos vom Schaden', lead: 'Erst die Übersicht, dann die Details mit Maßstab für die Anstoßhöhe.',
       fields: [F('spuren.eintreff.fotos', { l: 'Übersichtsaufnahmen gefertigt?' }), F('spuren.fz.fotosMassstab'), F('spuren.fz.mikroskop', { w: null })]
     },
     {
-      id: 'vo_bodenspuren', phase: 'Spuren', luft: true, auto: autoAn, gen: ['2.2'],
+      id: 'vo_bodenspuren', phase: 'Spuren', luft: true, auto: autoAn, gen: ['spurenFb'],
       title: d => (strOderOffen(d) ? 'Spuren auf der Fahrbahn?' : 'Spuren auf dem Boden?'), lead: 'Splitter, Fahrzeugteile, Lackpartikel oder Rangierspuren im Umfeld.',
       fields: [F('spuren.fahrbahn.vorhanden', { l: 'Spuren festgestellt?' }), F('spuren.fahrbahn.arten'), F('spuren.fahrbahn.text'), F('spuren.fahrbahn.gesichert', { w: null })]
     },
     {
-      id: 'vo_sonstspuren', phase: 'Spuren', luft: true, auto: autoAn, gen: ['2.5'], title: 'Spuren an anderen Gegenständen?', lead: 'Poller, Zaun, Hauswand, Verkehrszeichen.',
+      id: 'vo_sonstspuren', phase: 'Spuren', luft: true, auto: autoAn, gen: ['spurenFb'], title: 'Spuren an anderen Gegenständen?', lead: 'Poller, Zaun, Hauswand, Verkehrszeichen – nichts davon? Einfach „Nein“.',
       fields: [F('spuren.sonst.vorhanden', { l: 'Spuren an sonstigen Gegenständen?' }), F('spuren.sonst.text')]
     },
 
-    /* ---------- Umfeld: Kameras, Zeugen, Dritte ---------- */
+    /* ---------- Örtlichkeit: Straße, Licht, Wetter – ändert sich nicht, kommt deshalb nach den Spuren ---------- */
     {
-      id: 'vo_kamera', phase: 'Umfeld', luft: true, auto: autoAn, gen: ['5.1'], title: 'Gibt es Kameras im Umfeld?',
+      id: 'vo_str_art', phase: 'Örtlichkeit', luft: true, gen: ['ort'], when: istStrasse,
+      title: d => (has(get(d, 'ort.strasse')) ? `${S(get(d, 'ort.strasse'))}: Was für eine Straße?` : 'Was für eine Straße?'),
+      lead: 'Ein Tipp füllt das Übliche für Tempo, Fahrstreifen und Verlauf. Auf den nächsten Seiten änderst du nur noch, was abweicht.',
+      fields: [schnell('strasse'), F('ort.lage', { w: null }), F('ort.strassentyp')]
+    },
+    {
+      id: 'vo_str_tempo', phase: 'Örtlichkeit', luft: true, auto: autoAn, gen: ['ort'], when: istStrasse, title: 'Welches Tempo gilt dort?',
+      lead: d => ({ innerorts: 'Innerorts – ohne Schild gelten 50 km/h.', ausserorts: 'Außerorts – ohne Schild gelten 100 km/h.' }[get(d, 'ort.lage')] || 'Zulässige Höchstgeschwindigkeit an der Unfallstelle.'),
+      fields: [F('ort.tempo', { w: null }), F('ort.tempoGrund')]
+    },
+    {
+      id: 'vo_str_fahrbahn', phase: 'Örtlichkeit', luft: true, auto: autoAn, gen: ['ort'], when: istStrasse, title: 'Fahrstreifen und Parken',
+      lead: d => (PARK[get(d, 'ub02.park.ordnung')] ? `${cap(fzN(d))} stand ${PARK[get(d, 'ub02.park.ordnung')]} – wird dort allgemein so geparkt?` : 'Wie ist die Fahrbahn aufgeteilt, und wie wird am Rand geparkt?'),
+      fields: [F('ort.fahrstreifen', { w: null }), F('ort.trennung'), F('ort.parkordnung')]
+    },
+    {
+      id: 'vo_str_verlauf', phase: 'Örtlichkeit', luft: true, gen: ['ort'], when: istStrasse, title: 'Wie verläuft die Straße?', lead: 'Verlauf und Höhenprofil an der Unfallstelle.',
+      fields: [F('ort.verlauf', { w: null }), F('ort.steigung', { w: null }), F('ort.fahrtrichtung', { ph: 'Innenstadt' })]
+    },
+    {
+      id: 'vo_str_bes', phase: 'Örtlichkeit', luft: true, gen: ['ort'], when: istStrasse, title: 'Besonderheiten an der Stelle?', lead: 'Nichts davon? Einfach weiter.',
+      fields: [F('ort.besonderheiten', { l: 'Vorhanden ist' })]
+    },
+    {
+      id: 'vo_licht', phase: 'Örtlichkeit', luft: true, gen: ['ort'], title: 'Licht und Wetter',
+      lead: d => `Ein Tipp setzt Licht, Niederschlag, Nässe und Sicht${aufnahmeZeit(d) ? ' – passend zur Tageszeit' : ''}. Die Einzelheiten folgen auf den nächsten Seiten.`,
+      fields: [{ t: 'preset', l: 'Schnellwahl', o: d => C.verhSchnellwahl(C.lichtVorschlag(get(d, 'einsatz.datum'), aufnahmeZeit(d))) }, F('ort.licht'), F('ort.beleuchtung'), F('ort.himmel')]
+    },
+    {
+      id: 'vo_wetter', phase: 'Örtlichkeit', luft: true, gen: ['ort'], title: 'Niederschlag und Temperatur', lead: 'So, wie es jetzt bei der Aufnahme ist.',
+      fields: [F('ort.nsArt'), F('ort.nsStaerke', { w: null }), F('ort.nsZeit', { w: null }), F('ort.temp', { w: null })]
+    },
+    {
+      id: 'vo_wind', phase: 'Örtlichkeit', luft: true, gen: ['ort'], title: 'Nebel und Wind', lead: 'Nur, wenn es eine Rolle spielt – sonst einfach weiter.',
+      fields: [F('ort.nebel'), F('ort.sichtweite', { w: null }), F('ort.wind'), F('ort.boeig', { w: null }), F('ort.windRichtung')]
+    },
+    {
+      id: 'vo_boden', phase: 'Örtlichkeit', luft: true, auto: autoAn, gen: ['ort'],
+      title: d => (strOderOffen(d) ? 'Wie ist die Fahrbahn?' : 'Wie ist der Boden?'),
+      lead: d => (has(get(d, 'ort.naesse')) ? 'Die Nässe ist aus der Schnellwahl vorbelegt – nur ändern, wenn es nicht stimmt.' : 'Belag und Nässe.'),
+      fields: [F('ort.belag'), F('ort.naesse')]
+    },
+    {
+      id: 'vo_winter', phase: 'Örtlichkeit', luft: true, gen: ['ort'], when: winterlich, title: 'Winterglätte?',
+      lead: d => (num(get(d, 'ort.temp')) != null ? `Bei ${String(num(get(d, 'ort.temp'))).replace('.', ',').replace('-', '−')} °C: Ist es glatt? Nichts davon – einfach weiter.` : 'Um diese Jahreszeit: Ist es glatt? Nichts davon – einfach weiter.'),
+      fields: [F('ort.winter'), F('ort.schneehoehe', { w: null }), F('ort.winterdienst')]
+    },
+    {
+      id: 'vo_decke', phase: 'Örtlichkeit', luft: true, gen: ['ort'],
+      title: d => (strOderOffen(d) ? 'Zustand der Fahrbahn' : 'Zustand des Belags'), lead: 'Schäden, Markierungen, Verschmutzung. Unauffällig? Dann weiter.',
+      fields: [F('ort.decke'), F('ort.markierung'), F('ort.schmutz'), F('ort.schmutzGlatt', { w: null })]
+    },
+    {
+      id: 'vo_sicht', phase: 'Örtlichkeit', luft: true, auto: autoAn, gen: ['ort'], title: 'Wie ist die Sicht?',
+      lead: d => (['dunkel', 'morgen', 'abend'].includes(get(d, 'ort.licht')) ? 'Bei Dunkelheit oder Dämmerung zählt auch die Beleuchtung.' : 'Sichtverhältnisse an der Unfallstelle.'),
+      fields: [F('ort.sicht'), F('ort.sichtGrund'), F('ort.sonneRichtung'), F('ort.sichtText')]
+    },
+    {
+      id: 'vo_verkehr', phase: 'Örtlichkeit', luft: true, gen: ['ort'], title: 'Wie viel ist los?', lead: 'Verkehr, Fußgänger und die Belegung der Parkplätze bei der Aufnahme.',
+      fields: [F('ort.verkehr'), F('ort.verkehrAnlass'), F('ort.fussRad'), F('ort.parken')]
+    },
+
+    /* ---------- Umfeld: Kameras, Zeugensuche, Dritte ---------- */
+    {
+      id: 'vo_kamera', phase: 'Umfeld', luft: true, auto: autoAn, gen: ['mass'], title: 'Gibt es Kameras im Umfeld?',
       lead: d => (strOderOffen(d) ? 'Anliegende Firmen, Tankstellen, Haltestellen, Türklingeln mit Kamera, Dashcams.' : 'Kameras am Markt oder im Parkhaus, Tankstellen, Dashcams in den Nachbarfahrzeugen.'),
       fields: [F('massnahmen.kamera', { l: 'Auf Kameras geprüft?', h: null }), F('massnahmen.kameraErgebnis'), F('massnahmen.kameraText')]
     },
     {
-      id: 'vo_zeugensuche', phase: 'Umfeld', luft: true, auto: autoAn, gen: ['5.1'], title: 'Nach Zeugen gesucht?',
+      id: 'vo_zeugensuche', phase: 'Umfeld', luft: true, auto: autoAn, gen: ['mass'], title: 'Nach (weiteren) Zeugen gesucht?',
       lead: d => (strOderOffen(d) ? 'Anwohner, Geschäfte, daneben abgestellte Fahrzeuge mit passenden Schäden.' : 'Marktpersonal, andere Kunden, daneben abgestellte Fahrzeuge mit passenden Schäden.'),
-      fields: [F('massnahmen.zeugensuche', { l: 'Aktiv nach Zeugen gesucht?' }), F('massnahmen.zeugensucheArt'), F('massnahmen.zeugensucheErgebnis', { w: null })]
+      fields: [
+        F('massnahmen.zeugensuche', { l: 'Aktiv nach Zeugen gesucht?' }), F('massnahmen.zeugensucheArt'), F('massnahmen.zeugensucheErgebnis', { w: null }),
+        F('zg.vorhanden', { l: 'Dabei Zeugen gefunden?', h: 'Bei „Ja“ kommen die Zeugen-Folien dazu – über „Alle“ oben erreichst du sie direkt.', when: d => get(d, 'massnahmen.zeugensucheErgebnis') === 'hinweise' && get(d, 'zg.vorhanden') !== 'ja' })
+      ]
     },
     {
-      id: 'vo_zeugen', phase: 'Umfeld', luft: true, auto: autoAn, gen: ['3.2'], title: 'Gibt es Zeugen?',
-      lead: d => (get(d, 'gesch.aufmerksam') === 'zeuge' ? `${cap(werN(d))} wurde durch einen Zeugen aufmerksam – den hier erfassen.` : get(d, 'massnahmen.zeugensucheErgebnis') === 'hinweise' ? 'Die Zeugensuche hat Hinweise gebracht – die Personen hier erfassen.' : 'Auch Knallzeugen zählen.'),
-      fields: [F('zg.vorhanden', { l: 'Zeugen vorhanden?' })]
-    },
-    {
-      id: 'vo_zeugenliste', phase: 'Umfeld', luft: true, gen: ['3.2'], when: zeugenJa, title: 'Zeugen erfassen', lead: 'Mit Personalien – Knallzeugen werden als solche kenntlich gemacht.',
-      fields: [F('zeugen', { when: null })]
-    },
-    {
-      id: 'vo_dritte', phase: 'Umfeld', luft: true, auto: autoAn, gen: ['3.3'], title: 'Hat sonst jemand etwas mitgeteilt?', lead: 'Anwohner, Marktleitung, Angehörige – keine Unfallzeugen.',
+      id: 'vo_dritte', phase: 'Umfeld', luft: true, auto: autoAn, gen: ['dritte'], title: 'Hat sonst jemand etwas mitgeteilt?', lead: 'Anwohner, Marktleitung, Angehörige – keine Unfallzeugen.',
       fields: [F('dritte.vorhanden', { l: 'Angaben Dritter?' }), F('dritte.text')]
     },
     {
-      id: 'vo_hinweise2', phase: 'Umfeld', luft: true, auto: autoAn, gen: ['4.1'], when: d => get(d, 'gesch.verdacht') === 'nein' && spaeteQuellen(d).length > 0,
+      id: 'vo_hinweise2', phase: 'Umfeld', luft: true, auto: autoAn, gen: ['deutung'], when: d => get(d, 'gesch.verdacht') === 'nein' && !hinweise(d) && spaeteQuellen(d).length > 0,
       title: 'Haben sich daraus Hinweise ergeben?',
       lead: d => `${cap(werN(d))} selbst hatte keine. Inzwischen gibt es: ${C.joinList(spaeteQuellen(d))}.`,
       fields: [F('taeter.hinweise', { l: 'Hinweise auf den Verursacher?', h: 'Bei „Ja“ folgen die Fragen zum Verursacherfahrzeug.' }), F('taeter.quelle')]
+    },
+
+    /* ---------- Vor dem Abrücken: Personalien mit Ausweis, Verbleib des Fahrzeugs ---------- */
+    {
+      id: 'vo_personalien', phase: 'Abrücken', luft: true, gen: ['ub', 'zeugen'],
+      title: 'Personalien', lead: 'Jetzt mit Ausweis: Vorname, Geburtsdatum, Anschrift und Telefon.',
+      fields: [{ k: 'gesch', t: 'person', l: 'Geschädigte/r (UB 02)', fields: PERSON_FIELDS }, Object.assign(zKarten([{ k: 'p', t: 'person', l: 'Personalien', fields: ['geb', 'anschrift', 'email'] }]), { when: zeugenJa })]
+    },
+    {
+      id: 'vo_verbleib', phase: 'Abrücken', luft: true, auto: autoAn, gen: ['fz'], title: d => `Was passiert mit ${fzD(d)}?`, lead: 'Fahrbereit, und wo bleibt das Fahrzeug?',
+      fields: [F('ub02.fahrbereit', { w: null }), F('ub02.verbleib')]
     }
   ];
 
   /* ---------- Abschluss: was sich auch im Wagen nachtragen lässt ---------- */
   const VO_ENDE = [
     {
-      id: 'vo_einsatz', phase: 'Abschluss', luft: true, gen: ['1.1', '1.2'], title: 'Wann kam der Einsatz?',
-      lead: d => (eintreff(d) ? `Eingetroffen seid ihr um ${eintreff(d)} Uhr.` : 'Uhrzeit der Einsatzübernahme und Meldeweg.'),
+      id: 'vo_einsatz', phase: 'Abschluss', luft: true, gen: ['einsatz'], title: 'Wann kam der Einsatz?',
+      lead: d => (eintreff(d) ? `Die Aufnahme hast du um ${eintreff(d)} Uhr gestartet.` : 'Uhrzeit der Einsatzübernahme und Meldeweg.'),
       fields: [
-        { t: 'preset', l: 'Vor dem Eintreffen', when: d => hm(eintreff(d)) != null, o: d => [5, 10, 15, 20, 30].map(n => [`${n} Min`, { 'einsatz.zeit': hmStr(hm(eintreff(d)) - n) }, hmStr(hm(eintreff(d)) - n) + ' Uhr', STILL]) },
+        { t: 'preset', l: 'Vor dem Start der Aufnahme', when: d => hm(eintreff(d)) != null, o: d => [5, 10, 15, 20, 30].map(n => [`${n} Min`, { 'einsatz.zeit': hmStr(hm(eintreff(d)) - n) }, hmStr(hm(eintreff(d)) - n) + ' Uhr', STILL]) },
         F('einsatz.zeit', { w: null }),
+        F('einsatz.datum', { w: null }),
         F('einsatz.meldeweg')
       ]
     },
     {
-      id: 'vo_meldung', phase: 'Abschluss', luft: true, gen: ['1.2'], title: 'Was wurde gemeldet?', lead: 'Die Erkenntnislage bei der Einsatzübernahme – Telegrammstil reicht.',
-      fields: [F('einsatz.mitteiler', { o: d => [['gesch', `${cap(werN(d))} selbst`], ['zeuge', 'Zeuge/Zeugin'], ['dritte', 'Dritte (Anwohner, Firma …)'], ['unbekannt', 'Unbekannt']] }), F('einsatz.erkenntnis')]
-    },
-    {
-      id: 'vo_anfahrt', phase: 'Abschluss', luft: true, gen: ['1.1'], title: 'Einsatzmittel und Anfahrt', lead: 'Rufname und was euch auf der Anfahrt aufgefallen ist.',
+      id: 'vo_anfahrt', phase: 'Abschluss', luft: true, gen: ['einsatz'], title: 'Einsatzmittel und Anfahrt', lead: 'Rufname und was euch auf der Anfahrt aufgefallen ist.',
       fields: [F('einsatz.rufname', { w: null }), F('einsatz.anfahrt')]
     },
     {
-      id: 'vo_eintreff', phase: 'Abschluss', luft: true, gen: ['1.3'], title: 'Was habt ihr beim Eintreffen vorgefunden?', lead: 'Leer lassen übernimmt den Standardsatz aus deinen Antworten – er steht unten unter „So steht es im Bericht“.',
+      id: 'vo_eintreff', phase: 'Abschluss', luft: true, gen: ['eintreff'], title: 'Was habt ihr beim Eintreffen vorgefunden?', lead: 'Leer lassen übernimmt den Standardsatz aus deinen Antworten – er steht unten unter „So steht es im Bericht“.',
       fields: [F('spuren.eintreff.text', { l: 'Eintreffsituation (optional)' })]
     },
     {
-      id: 'vo_mitteilung', phase: 'Abschluss', luft: true, auto: autoAn, gen: ['6.1'], title: 'Unfallmitteilung und Fragebogen',
+      id: 'vo_mitteilung', phase: 'Abschluss', luft: true, auto: autoAn, gen: ['mass'], title: 'Unfallmitteilung und Fragebogen',
       lead: d => `Hat ${werN(d)} die Durchschrift bekommen?`,
       fields: [schnell('massnahmen1'), F('massnahmen.unfallmitteilung'), F('gesch.fragebogen')]
     },
     {
-      id: 'vo_bilder', phase: 'Abschluss', luft: true, auto: autoAn, gen: ['6.1'], title: 'Lichtbilder gefertigt?', lead: 'Bei einer Verkehrsunfallflucht Pflicht – Übersicht und Details mit Maßstab.',
+      id: 'vo_bilder', phase: 'Abschluss', luft: true, auto: autoAn, gen: ['mass'], title: 'Lichtbilder gefertigt?', lead: 'Bei einer Verkehrsunfallflucht Pflicht – Übersicht und Details mit Maßstab.',
       fields: [F('massnahmen.lichtbilder'), F('massnahmen.lichtbilderAnzahl', { w: null }), F('massnahmen.mappe', { w: null })]
     },
     {
-      id: 'vo_anzeige', phase: 'Abschluss', luft: true, gen: ['5.1', '6.1'], title: 'Skizze, Anzeige, Aktenzeichen',
-      fields: [F('massnahmen.skizze', { w: null }), F('massnahmen.anzeige', { w: null }), F('massnahmen.az', { w: null })]
+      id: 'vo_akte', phase: 'Abschluss', luft: true, gen: ['mass'], title: 'Skizze und Aktenzeichen',
+      fields: [F('massnahmen.skizze', { w: null }), F('massnahmen.az', { w: null })]
     },
     {
-      id: 'vo_asservate', phase: 'Abschluss', luft: true, auto: autoAn, gen: ['5.1'], title: 'Asservate zum Vorgang genommen?',
+      id: 'vo_asservate', phase: 'Abschluss', luft: true, auto: autoAn, gen: ['mass'], title: 'Asservate zum Vorgang genommen?',
       lead: d => (asservatVorschlag(d) ? `Aus der Spurensicherung: ${asservatVorschlag(d)}.` : 'Folien, Lackproben, Fahrzeugteile.'),
       fields: [F('massnahmen.asservate', { l: 'Asservate?' }), F('massnahmen.asservateText')]
     },
     {
-      id: 'vo_sonst', phase: 'Abschluss', luft: true, gen: ['5.1', '5.2', '5.3'], title: 'Noch etwas veranlasst?', lead: 'Nichts davon? Einfach weiter.',
+      id: 'vo_sonst', phase: 'Abschluss', luft: true, gen: ['mass'], title: 'Noch etwas veranlasst?', lead: 'Nichts davon? Einfach weiter.',
       fields: [F('massnahmen.sonstige'), F('massnahmen.weiteres')]
     },
     {
-      id: 'vo_ende', phase: 'Abschluss', luft: true, gen: ['6.3'], title: 'Ende der Maßnahmen vor Ort', lead: 'Ein Tipp auf „Jetzt“, wenn ihr abrückt.',
-      fields: [F('massnahmen.einsatzende', { l: 'Einsatzende', w: null })]
-    },
-    {
-      id: 'vo_spurenbild', phase: 'Bewertung', luft: true, auto: autoAn, gen: ['4.1', '4.2'], title: 'Wofür spricht das Spurenbild?', lead: 'Deine eigene Einschätzung – daraus entsteht der vermutliche Hergang.',
+      id: 'vo_spurenbild', phase: 'Bewertung', luft: true, auto: autoAn, gen: ['deutung', 'hergang'], title: 'Wofür spricht das Spurenbild?', lead: 'Deine eigene Einschätzung – daraus entsteht der vermutliche Hergang.',
       fields: [F('bewertung.hergangArt', { l: 'Das Spurenbild spricht für' }), F('bewertung.uebereinstimmung')]
     },
     {
-      id: 'vo_hergang', phase: 'Bewertung', luft: true, gen: ['4.2'], title: 'Vermutlicher Unfallhergang', lead: 'Leer lassen übernimmt den grauen Vorschlag.',
+      id: 'vo_hergang', phase: 'Bewertung', luft: true, gen: ['hergang'], title: 'Vermutlicher Unfallhergang', lead: 'Leer lassen übernimmt den grauen Vorschlag.',
       fields: [F('bewertung.hergang', { l: 'Hergang (optional)' })]
     },
     {
-      id: 'vo_wider', phase: 'Bewertung', luft: true, auto: autoAn, gen: ['4.3'], title: 'Widersprüche oder Auffälligkeiten?', lead: 'Passt alles zusammen, zweimal „Nein“ – fertig.',
+      id: 'vo_wider', phase: 'Bewertung', luft: true, auto: autoAn, gen: ['wider', 'deutung'], title: 'Widersprüche oder Auffälligkeiten?', lead: 'Passt alles zusammen, zweimal „Nein“ – fertig.',
       fields: [F('bewertung.widersprueche'), F('bewertung.widerspruecheText'), F('bewertung.manipulation'), F('bewertung.manipulationText')]
     },
     {
-      id: 'vo_namen', phase: 'Bewertung', luft: true, gen: ['3.1'], title: 'Namen im Bericht?', lead: 'Zum Schluss: Rollen und Ordnungsnummern oder Klarnamen.',
+      id: 'vo_namen', phase: 'Bewertung', luft: true, gen: ['ub'], title: 'Namen im Bericht?', lead: 'Zum Schluss: Rollen und Ordnungsnummern oder Klarnamen.',
       fields: [F('meta.klarnamen'), { t: 'preset', l: 'Alles noch einmal in der großen Maske sehen?', o: [['Zur ausführlichen Maske', { 'meta.modus': 'voll' }, 'Dieselben Angaben, alle Fragen auf wenigen Seiten', { toast: 'Ausführliche Maske – deine Angaben bleiben erhalten' }]] }]
     }
   ];
 
   /* ---------- Beide Masken in einer Liste: der Modus entscheidet, welche Folien zu sehen sind ---------- */
-  // Die Folien zum Verursacher (Fahrzeug, Personen, Ermittlungen, Beschuldigte/r) gehören zu beiden Masken.
-  const BEIDE = new Set(['taeterfz', 'taeterperson', 'ermittlung', 'besch', 'besch2', 'teile01']);
+  // Die Folien nach der Aufnahme (Halteranschrift, Person am Steuer, Beschuldigte/r, Fahrzeug UB 01) gehören zu beiden Masken.
+  const BEIDE = new Set(['halter', 'teile01', 'fahrer', 'besch', 'besch2']);
   STEPS.forEach(s => { const w = s.when; s.when = BEIDE.has(s.id) ? d => !!modus(d) && (!w || w(d)) : d => voll(d) && (!w || w(d)); });
   [...VO, ...VO_ENDE].forEach(s => { if (s.id === 'vo_wahl') return; const w = s.when; s.when = d => vo(d) && (!w || w(d)); });
   // Aus der ausführlichen Maske zurück in den Vor-Ort-Modus (nur, wo er passt: abgestelltes Fahrzeug, Aufnahme am Unfallort)
@@ -1590,6 +1798,41 @@
   /** Akkusativ-Artikel + Partizip: „den … abgestellten Pkw“ / „das … abgestellte Kraftrad“ */
   const akkPart = (fz, mid, part) => { const g = vehicleG(fz); return `${{ m: 'den', n: 'das', w: 'die' }[g]} ${mid} ${part}${g === 'm' ? 'en' : 'e'} ${fzNoun(fz)}`; };
 
+  /* ======================= Sätze, die überall gleich gebaut sind ======================= */
+  /** Stabiler Vergleich – der Tresor sortiert die Schlüssel, sonst gälte nach jedem Laden alles als geändert. */
+  const stab = v => (Array.isArray(v) ? '[' + v.map(stab).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + stab(v[k])).join(',') + '}' : JSON.stringify(v ?? null));
+  const gleich = (a, b) => stab(a) === stab(b);
+  const form = (v, F, e = {}) => (typeof v === 'function' ? v(F, e) : v);
+  const liste = v => (Array.isArray(v) ? v : [v]);
+  const uniq = L => [...new Set(L.filter(Boolean))];
+  /** Handlungen in der Reihenfolge, in der sie geschehen: erst abbremsen, dann anhalten – „ausgestiegen“ bringt das Anhalten mit. */
+  const VORN = [C.BEM.bremst.n, C.BEM.bremst.kj, C.BEM.angehalten.n, C.BEM.angehalten.kj];
+  const ordne = T => T.map((t, i) => [t, VORN.indexOf(t) < 0 ? 10 + i : VORN.indexOf(t) % 2 + Math.floor(VORN.indexOf(t) / 2) * 2]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
+  /** „dieser“ / „diese“ – wenn die Person am Steuer schon genannt ist und ein Pronomen mehrdeutig wäre. */
+  const dies = F => ({ m: 'dieser', w: 'diese' }[F.g] || 'diese Person');
+  const crewListe = d => arr(get(d, 'einsatz.kraefte')).filter(c => c && has(c.name));
+  /** Amtsbezeichnung auf -in: Beamtin. */
+  const weiblich = grad => /in$/.test(str(grad));
+  const beamte = d => { const L = crewListe(d); return L.length && L.every(c => weiblich(c.grad)) ? 'Beamtinnen' : 'Beamten'; };
+  /**
+   * Wem gegenüber die Angaben gemacht wurden – wie in den Schilderungen: allen eingesetzten Beamten (Vorgabe) oder nur der
+   * belehrenden Person („diesem gegenüber“). Ist nur eine Person eingesetzt, steht ihr Name bzw. „diesem/dieser gegenüber“.
+   */
+  function gegenueber(d, p) {
+    const L = crewListe(d), bel = str(p && p.belehrtVon), belW = weiblich(bel.split(/\s+/)[0]);
+    if (bel && (p.gegen === 'bel' || L.length === 1)) return belW ? 'dieser gegenüber' : 'diesem gegenüber';
+    if (L.length === 1) return 'gegenüber ' + [str(L[0].grad), str(L[0].name)].filter(Boolean).join(' ');
+    return `gegenüber den eingesetzten ${beamte(d)}`;
+  }
+  /** „Nach erfolgter zeugenschaftlicher Belehrung durch POK Kies machte sie gegenüber den eingesetzten Beamten sinngemäß folgende Angaben:“ */
+  function einleitung(d, p, wer) {
+    p = p || {};
+    const g = gegenueber(d, p), durch = has(p.belehrtVon) ? ' durch ' + str(p.belehrtVon) : '';
+    if (p.belehrt === 'ja') return `Nach erfolgter zeugenschaftlicher Belehrung${durch} machte ${wer} ${g} sinngemäß folgende Angaben:`;
+    if (p.belehrt === 'nein') return `Im Rahmen der informatorischen Befragung machte ${wer} ${g.replace(/^(diese[mr]) gegenüber$/, 'gegenüber den eingesetzten Beamten')} sinngemäß folgende Angaben:`;
+    return `${PH('Belehrung')} ${cap(wer)} machte ${g.replace(/^(diese[mr]) gegenüber$/, 'gegenüber den eingesetzten Beamten')} sinngemäß folgende Angaben:`;
+  }
+
   /* ======================= 1 Allgemeines ======================= */
   function allg1(d) {
     const e = get(d, 'einsatz') || {};
@@ -1607,39 +1850,28 @@
     let s3 = '';
     if (e.aufnahmeort === 'wache') {
       s3 = 'Die Unfallaufnahme erfolgte zunächst als Protokollaufnahme auf der Polizeiwache.';
-      if (e.unfallstelleAufgesucht === 'ja') s3 += ' Die Unfallstelle wurde im Anschluss aufgesucht, um die Sachverhaltsdarstellung mit dem Spurenbild abzugleichen und weitere Ermittlungsansätze zu prüfen.';
+      if (e.unfallstelleAufgesucht === 'ja') s3 += ' Im Anschluss wurde die Unfallstelle aufgesucht, um die Sachverhaltsdarstellung mit dem Spurenbild abzugleichen und weitere Ermittlungsansätze zu prüfen.';
       else if (e.unfallstelleAufgesucht === 'nein') s3 += ' Die Unfallstelle wurde nicht aufgesucht.';
     } else if (e.aufnahmeort === 'unfallort') s3 = 'Die Unfallaufnahme erfolgte am Unfallort.';
     const anf = has(e.anfahrt) ? `Während der Anfahrt ${slot(e.anfahrt)}.` : '';
     return B(P(s1, s3), anf);
   }
-  function allg2(d) {
-    const e = get(d, 'einsatz') || {}, x = ctx(d);
-    const t = [];
-    if (has(e.zeit)) t.push('Meldezeit: ' + fmtTime(e.zeit));
-    const zm = x.zeugen.find(z => z.z.mitteiler === 'ja');
-    const gw = { m: 'Geschädigter', w: 'Geschädigte' }[x.g.g] || 'geschädigte Person';
-    const mit = e.meldeweg === 'streife' ? 'eigene Feststellung' : { gesch: gw + ' selbst', zeuge: zm ? (zm.p.g === 'w' ? 'Zeugin' : 'Zeuge') + ' (' + zm.nr + ')' : 'Zeuge/Zeugin', dritte: 'Dritte/r', unbekannt: 'unbekannt' }[e.mitteiler];
-    if (mit) t.push('Mitteiler: ' + mit);
-    t.push('Sachverhalt: ' + (has(e.erkenntnis) ? str(e.erkenntnis).replace(/[.;\s]+$/, '') : 'Verkehrsunfallflucht mit Sachschaden, Verursacher ' + (x.hinweise ? 'mit Hinweisen' : 'unbekannt')));
-    return t.join('; ') + '.';
-  }
-  function allg3(d) {
+  /** Eintreffsituation – ohne Uhrzeit: Sie steht schon in der Einsatzübernahme, beim Eintreffen zählt, was vorgefunden wurde. */
+  function eintreffText(d) {
     const e = get(d, 'einsatz') || {}, s = get(d, 'spuren.eintreff') || {};
-    if (e.aufnahmeort === 'wache' && e.unfallstelleAufgesucht !== 'ja') return 'Entfällt – Protokollaufnahme auf der Polizeiwache ohne Aufsuchen der Unfallstelle.';
+    if (e.aufnahmeort === 'wache' && e.unfallstelleAufgesucht !== 'ja') return '';
     const x = ctx(d);
-    const zeit = has(e.eintreffZeit) ? `Beim Eintreffen um ${fmtTime(e.eintreffZeit)}` : 'Beim Eintreffen';
     let s1;
-    if (has(s.text)) s1 = `${zeit} ${slot(s.text)}.`;
-    else if (x.istFz && x.geparkt) s1 = `${zeit} stand ${vehicle(x.fz02, 'nom', true)} ${x.g.gen} ${ortKurz(d)}.` + (x.kontakt === 'vorort' ? ` ${x.g.Nom} war vor Ort.` : '');
-    else s1 = `${zeit} ${PH('Eintreffsituation: Standorte, Personen, Fahrzeuge')}.`;
-    const v = s.veraendert === 'ja' ? (has(s.veraendertText) ? `Vor dem Eintreffen ${slot(s.veraendertText)}.` : 'Die Unfallstelle war vor dem Eintreffen verändert worden.') : s.veraendert === 'nein' ? 'Veränderungen an der Unfallstelle vor dem Eintreffen wurden nicht festgestellt.' : '';
-    const f = s.fotos === 'ja' ? 'Die Eintreffsituation wurde durch Übersichtsaufnahmen fotografisch dokumentiert.' : '';
+    if (has(s.text)) s1 = `Beim Eintreffen ${slot(s.text)}.`;
+    else if (x.istFz && x.geparkt) s1 = `Beim Eintreffen stand ${vehicle(x.fz02, 'nom', true)} ${x.g.gen} ${ortKurz(d)}${x.kontakt === 'vorort' ? `; ${x.g.nom} erwartete die ${beamte(d)} dort` : ''}.`;
+    else s1 = `Beim Eintreffen ${PH('Eintreffsituation: Standorte, Personen, Fahrzeuge')}.`;
+    const v = s.veraendert === 'ja' ? (has(s.veraendertText) ? `Vor dem Eintreffen ${slot(s.veraendertText)}.` : 'Die Unfallstelle war vor dem Eintreffen verändert worden.') : s.veraendert === 'nein' ? 'Verändert worden war an der Unfallstelle bis dahin nichts.' : '';
+    const f = s.fotos === 'ja' ? 'Die Situation wurde zunächst mit Übersichtsaufnahmen festgehalten.' : '';
     return P(s1, v, f);
   }
 
   /* ======================= 2 Objektiver Befund ======================= */
-  /* ---------- 2.1 Unfallort ---------- */
+  /* ---------- Unfallort ---------- */
   function ort(d) {
     const o = get(d, 'ort') || {}, x = ctx(d);
     const out = [];
@@ -1687,45 +1919,47 @@
     return B(p1, v.join(' '), C.verhText(o, o.art));
   }
 
-  /* ---------- 2.2 Spuren auf der Fahrbahn ---------- */
+  /* ---------- Spuren auf der Fahrbahn (dazu Spuren an Pollern, Zäunen, Wänden – ein eigener Abschnitt entfällt) ---------- */
   function spurenFahrbahn(d) {
-    const f = get(d, 'spuren.fahrbahn') || {};
+    const f = get(d, 'spuren.fahrbahn') || {}, so = get(d, 'spuren.sonst') || {};
     const wo = get(d, 'ort.art') === 'strasse' ? 'Auf der Fahrbahn' : 'Auf der Verkehrsfläche';
-    if (f.vorhanden === 'nein') return `${wo} und im näheren Umfeld der Unfallstelle wurden keine unfallbezogenen Spuren festgestellt.`;
-    if (f.vorhanden !== 'ja') return PH('Spuren auf der Fahrbahn: ja/nein');
+    const an = so.vorhanden === 'ja' ? (has(so.text) ? slot(so.text) : PH('Gegenstand')) : '';
+    if (f.vorhanden === 'nein') return P(`${wo} und im näheren Umfeld der Unfallstelle wurden keine unfallbezogenen Spuren festgestellt.`, an ? `Spuren fanden sich jedoch an ${an}.` : '');
+    if (f.vorhanden !== 'ja') return P(PH('Spuren auf der Fahrbahn: ja/nein'), an ? `Spuren fanden sich an ${an}.` : '');
     const ART = { splitter: 'Glas- bzw. Kunststoffsplitter', teile: 'Fahrzeugteile', lack: 'Lackpartikel', reifen: 'Reifen- bzw. Rangierspuren', fluessig: 'Flüssigkeitsspuren', schmutz: 'Schmutzabwurf', kratz: 'Kratzspuren am Boden' };
     const a = arr(f.arten).map(k => ART[k]).filter(Boolean);
     const out = [`${wo} ${a.length ? 'wurden ' + joinList(a) + ' festgestellt' : 'wurden unfallbezogene Spuren festgestellt'}.`];
-    if (has(f.text)) out.push(`Die Spuren befanden sich ${slot(f.text)}.`);
-    if (f.gesichert === 'ja') out.push('Die Spuren wurden fotografisch dokumentiert und, soweit möglich, gesichert.');
-    else if (f.gesichert === 'nein') out.push('Eine Sicherung der Spuren war nicht möglich bzw. nicht erforderlich.');
+    const lage = has(f.text) ? `befanden sich ${slot(f.text)}` : '', ges = f.gesichert === 'ja' ? 'wurden fotografisch dokumentiert und, soweit möglich, gesichert' : '';
+    if (lage || ges) out.push(`Sie ${[lage, ges].filter(Boolean).join(' und ')}.`);
+    if (f.gesichert === 'nein') out.push('Eine Sicherung war nicht möglich bzw. nicht erforderlich.');
+    if (an) out.push(`Weitere Spuren fanden sich an ${an}.`);
     return out.join(' ');
   }
 
-  /* ---------- 2.3 Spuren in/an den Fahrzeugen ---------- */
+  /* ---------- Spuren in/an den Fahrzeugen bzw. an der beschädigten Sache ---------- */
+  const fzTitel = x => (x.istFz || x.angetroffen || x.weitere.some(e => e.w.typ !== 'sache') ? 'Spuren in/an den Fahrzeugen' : 'Spuren an der beschädigten Sache');
   function fahrzeuge(d) {
-    const x = ctx(d);
-    const out = ['Fahrzeug UB 01\n' + fzUB01(d, x)];
-    if (x.istFz) out.push('Fahrzeug UB 02\n' + fzUB02(d, x));
-    x.weitere.filter(e => e.w.typ !== 'sache').forEach(e => out.push(`Fahrzeug ${e.nr}\n` + weiteresFz(e, x)));
-    return out.join('\n\n');
+    const x = ctx(d), T = [];
+    if (x.angetroffen) T.push(['Fahrzeug UB 01', fzUB01(d, x)]);
+    T.push(x.istFz ? ['Fahrzeug UB 02', fzUB02(d, x)] : ['Beschädigte Sache', sacheText(d, x)]);
+    x.weitere.forEach(e => T.push(e.w.typ === 'sache' ? [`Sache ${e.nr}`, weitereSache(e)] : [`Fahrzeug ${e.nr}`, weiteresFz(e, x)]));
+    // Überschriften der Fahrzeuge nur, wenn es mehr als eines gibt
+    return T.length > 1 ? T.map(([h, t]) => `${h}\n${t}`).join('\n\n') : T[0][1];
   }
+  /** Das Verursacherfahrzeug, wo es angetroffen wurde – Beschädigungen wie beim beschädigten Fahrzeug. */
   function fzUB01(d, x) {
     const t = get(d, 'taeter') || {}, e = t.ermittlung || {};
-    if (!x.angetroffen) {
-      const s = 'Das Verursacherfahrzeug entfernte sich vom Unfallort und konnte bislang nicht in Augenschein genommen werden.';
-      return x.hinweise ? s + ' Die Hinweise auf das Fahrzeug sind unter 4.1 zusammengefasst.' : has(t.hinweise) ? s + ' Hinweise auf das Fahrzeug liegen nicht vor.' : s;
-    }
-    const wo = e.anschrift === 'ja' && (e.weg || 'anschrift') === 'anschrift' ? ' an der Halteranschrift' : '';
-    const out = [`${cap(vehicle(x.fz01, 'nom', true))} wurde${wo} angetroffen und in Augenschein genommen.`];
+    const fz = cap(vehicle(x.fz01, 'nom', true));
+    const anschr = e.anschrift === 'ja' && e.durch !== 'zuarbeit';
+    let s1;
+    if (has(e.fzOrt)) s1 = `${fz} ${anschr ? 'stand an der Halteranschrift' : 'befand sich'} ${slot(e.fzOrt)} und wurde dort in Augenschein genommen.`;
+    else s1 = `${fz} wurde ${anschr ? 'an der Halteranschrift ' : ''}angetroffen und in Augenschein genommen.`;
+    const warm = { ja: 'Die Motorhaube war zu diesem Zeitpunkt noch warm.', nein: 'Die Motorhaube war zu diesem Zeitpunkt kalt.' }[e.fzWarm] || '';
     const teile = arr(t.teile).filter(p => p && has(p.name));
-    if (teile.length) out.push('Am Fahrzeug wurden folgende Beschädigungen und Spuren festgestellt:\n' + teile.map(p => '– ' + partText(p)).join('\n'));
-    else out.push(`Beschädigungen am Fahrzeug: ${PH('keine Fahrzeugteile erfasst')}.`);
-    const s = [];
-    if (t.spurfix === 'ja') s.push('Auch am Verursacherfahrzeug wurde eine Spurensicherungsfolie aufgebracht.');
-    if (t.lackprobe === 'ja') s.push('Eine Probe des Eigenlacks des Verursacherfahrzeugs wurde zu Vergleichszwecken gesichert.');
-    if (t.fotos === 'ja') s.push('Das Fahrzeug wurde fotografisch dokumentiert.');
-    return B(out.join('\n'), s.join(' '));
+    const sch = teile.length ? 'Am Fahrzeug wurden folgende Beschädigungen und Spuren festgestellt:\n' + teile.map(p => '– ' + partText(p)).join('\n') : `Beschädigungen am Fahrzeug: ${PH('keine Fahrzeugteile erfasst')}.`;
+    const z = [t.spurfix === 'ja' ? 'eine Spurensicherungsfolie aufgebracht' : '', t.lackprobe === 'ja' ? 'eine Probe des Eigenlacks zu Vergleichszwecken gesichert' : ''].filter(Boolean);
+    const s = P(z.length ? `Auch an diesem Fahrzeug wurde ${joinList(z)}.` : '', t.fotos === 'ja' ? 'Das Fahrzeug wurde fotografisch dokumentiert.' : '');
+    return B(P(s1, warm), sch, s);
   }
   function fzUB02(d, x) {
     const u = get(d, 'ub02') || {};
@@ -1740,7 +1974,7 @@
         intro.push(`Abgestellt hatte das Fahrzeug nicht ${x.g.nom} selbst, sondern ${x.kl && f.name ? f.name : 'eine andere Person'} (siehe Personalien).`);
       } else if (p.abgestelltVon === 'unbekannt') intro.push('Wer das Fahrzeug abgestellt hatte, ist nicht bekannt.');
       if (p.beladen === 'ja') intro.push(has(p.beladenText) ? `Das Fahrzeug war ${slot(p.beladenText)}.` : 'Das Fahrzeug war beladen bzw. besetzt.');
-      else if (p.beladen === 'nein') intro.push('Das Fahrzeug war weder beladen noch besetzt.');
+      else if (p.beladen === 'nein') intro.push('Es war weder beladen noch besetzt.');
     } else {
       const f = u.fahrt || {};
       const VG = { geradeaus: ['fuhr', 'geradeaus'], warten: ['stand', 'verkehrsbedingt wartend'], abbiegen: ['befand sich', 'im Abbiegevorgang'], ueberholen: ['befand sich', 'im Überhol- bzw. Vorbeifahrvorgang'], einparken: ['befand sich', 'im Einparkvorgang'], ausparken: ['befand sich', 'im Ausparkvorgang'], kreisverkehr: ['befuhr', 'den Kreisverkehr'] }[f.vorgang] || ['befand sich', PH('Fahrvorgang')];
@@ -1752,33 +1986,32 @@
     const teile = arr(u.teile).filter(t => t && has(t.name));
     const schaden = teile.length ? 'Am Fahrzeug wurden folgende unfallbedingte Beschädigungen und Spuren festgestellt:\n' + teile.map(t => '– ' + partText(t)).join('\n') : `Am Fahrzeug ${PH('Beschädigungen – noch keine Fahrzeugteile erfasst')}.`;
     const nach = [];
-    if (u.verdeckt === 'ja') nach.push('Aufgrund der festgestellten äußeren Beschädigungen können verdeckte Schäden, insbesondere an Trägerstrukturen, Befestigungspunkten und Verformungselementen, nicht ausgeschlossen werden.');
+    if (u.verdeckt === 'ja') nach.push('Aufgrund der äußeren Beschädigungen können verdeckte Schäden, insbesondere an Trägerstrukturen, Befestigungspunkten und Verformungselementen, nicht ausgeschlossen werden.');
     if (u.altschaden === 'ja') nach.push(has(u.altschadenText) ? `Als Altschäden erkennbar waren ${slot(u.altschadenText)}; diese sind nicht dem Unfallgeschehen zuzuordnen.` : 'Das Fahrzeug wies abgrenzbare Altschäden auf, die nicht dem Unfallgeschehen zuzuordnen sind.');
-    else if (u.altschaden === 'unklar') nach.push('Eine sichere Abgrenzung zu möglichen Altschäden war vor Ort nicht möglich.' + (has(u.altschadenText) ? ` Als mögliche Altschäden in Betracht kommen ${slot(u.altschadenText)}.` : ''));
+    else if (u.altschaden === 'unklar') nach.push('Eine sichere Abgrenzung zu möglichen Altschäden war vor Ort nicht möglich.' + (has(u.altschadenText) ? ` In Betracht kommen ${slot(u.altschadenText)}.` : ''));
     else if (u.altschaden === 'nein') nach.push('Altschäden waren am Fahrzeug nicht erkennbar.');
     const w = num(u.wert);
-    if (w != null) nach.push(`Die Höhe des sichtbaren Sachschadens wird auf ca. ${euro(w)} geschätzt.`);
-    if (u.fahrbereit === 'ja') nach.push('Das Fahrzeug war fahrbereit und verkehrssicher.');
-    else if (u.fahrbereit === 'nein') nach.push('Das Fahrzeug war nicht mehr fahrbereit bzw. nicht verkehrssicher.');
-    const vb = { vorort: 'Es verblieb am Unfallort.', gefahren: `Es wurde von ${x.g.dat} weitergenutzt.`, abgeschleppt: 'Es wurde abgeschleppt.' }[u.verbleib];
-    if (vb) nach.push(vb);
+    if (w != null) nach.push(`Den sichtbaren Sachschaden schätzen die ${beamte(d)} auf ca. ${euro(w)}.`);
+    const fb = { ja: 'war fahrbereit und verkehrssicher', nein: 'war nicht mehr fahrbereit bzw. nicht verkehrssicher' }[u.fahrbereit];
+    const vb = { vorort: 'verblieb am Unfallort', gefahren: `wurde von ${x.g.dat} weitergenutzt`, abgeschleppt: 'wurde abgeschleppt' }[u.verbleib];
+    if (fb || vb) nach.push(`Das Fahrzeug ${[fb, vb].filter(Boolean).join(' und ')}.`);
     return B(intro.join(' '), schaden, nach.join(' '), spurenFz(d));
   }
   function spurenFz(d) {
     const s = get(d, 'spuren.fz') || {};
     const out = [];
     if (s.spurfix === 'ja') {
-      const n = num(s.spurfixAnzahl);
-      const ein = n === 1;
+      const n = num(s.spurfixAnzahl), ein = n === 1;
       out.push(`Zur Sicherung von Mikrospuren ${ein ? 'wurde an der Anstoßstelle eine Spurensicherungsfolie (Spurfix) aufgebracht' : `wurden an den markanten Berührungspunkten ${n != null ? numWord(n, true) : PH('Anzahl')} Spurensicherungsfolien (Spurfix) aufgebracht`}${s.spurfixDoku === 'ja' ? (ein ? ' und nummeriert; die Klebestelle wurde beschrieben und fotografisch dokumentiert' : ' und fortlaufend nummeriert; die Klebestellen wurden beschrieben und fotografisch dokumentiert') : ''}. Die ${ein ? 'Folie liegt' : 'Folien liegen'} dem Vorgang bei.`);
     } else if (s.spurfix === 'nein') out.push('Auf das Aufbringen einer Spurensicherungsfolie wurde verzichtet.');
     if (s.lackprobe === 'ja') {
-      out.push(`Fremdlackanriebe bzw. -splitter wurden ${s.lackprobeArt === 'schneiden' ? 'durch Schneiden bzw. Ausheben bis zum Träger' : s.lackprobeArt === 'abnehmen' ? 'als lose Partikel' : ''} gesondert gesichert und dem Vorgang als Asservat beigefügt; sie eignen sich für eine Materialuntersuchung beim LKA.`.replace('wurden  gesondert', 'wurden gesondert'));
-      if (s.eigenlack === 'ja') out.push('Zu Vergleichszwecken wurde zusätzlich eine Probe des Eigenlacks des beschädigten Fahrzeugs gesichert.');
+      const wie = s.lackprobeArt === 'schneiden' ? ' durch Schneiden bzw. Ausheben bis zum Träger' : s.lackprobeArt === 'abnehmen' ? ' als lose Partikel' : '';
+      out.push(`${out.length ? 'Zusätzlich wurden' : 'Es wurden'} Fremdlackanriebe bzw. -splitter${wie} gesondert gesichert und dem Vorgang als Asservat beigefügt; sie eignen sich für eine Materialuntersuchung beim LKA.`);
+      if (s.eigenlack === 'ja') out.push('Zu Vergleichszwecken wurde außerdem eine Probe des Eigenlacks gesichert.');
     }
     if (s.fremdteile === 'ja') out.push(P(has(s.fremdteileText) ? `Folgende Fremdteile wurden aufgefunden: ${slot(s.fremdteileText)}.` : 'Es wurden Fremdteile des Verursacherfahrzeugs aufgefunden.', s.fremdteileSicher === 'ja' ? 'Die Teile wurden sichergestellt und dem Vorgang beigefügt.' : s.fremdteileSicher === 'nein' ? 'Eine Sicherstellung erfolgte nicht.' : ''));
-    else if (s.fremdteile === 'nein') out.push('Fremdteile des Verursacherfahrzeugs wurden nicht aufgefunden.');
-    if (s.fotosMassstab === 'ja') out.push('Die Beschädigungen wurden mit Maßstab fotografisch dokumentiert, sodass die Anstoßhöhen nachvollziehbar sind.');
+    else if (s.fremdteile === 'nein') out.push('Teile des Verursacherfahrzeugs fanden sich nicht.');
+    if (s.fotosMassstab === 'ja') out.push(`${out.length ? 'Abschließend wurden die Beschädigungen' : 'Die Beschädigungen wurden'} mit Maßstab fotografiert, sodass die Anstoßhöhen nachvollziehbar sind.`);
     if (s.mikroskop === 'ja') out.push('Eine optische Vorauswertung der Anhaftungen (Handmikroskop) wurde im ersten Angriff durchgeführt.');
     return out.join(' ');
   }
@@ -1790,61 +2023,32 @@
     if (num(w.wert) != null) out.push(`Die Höhe des Sachschadens wird auf ca. ${euro(w.wert)} geschätzt.`);
     return out.join(' ');
   }
-
-  /* ---------- 2.4 Spuren an Personen ---------- */
-  function personenSpuren(d) {
-    const x = ctx(d);
-    const out = ['Nach den Feststellungen vor Ort wurde bei dem Verkehrsunfall niemand verletzt.'];
-    if (x.ermittelt) {
-      const b = get(d, 'taeter.person') || {};
-      const t = [];
-      if (b.alkohol === 'ja') {
-        t.push(`Bei ${x.b.firstDat} ergaben sich Anzeichen für eine Beeinflussung durch Alkohol, Drogen oder Medikamente.` + (has(b.alkoholText) ? ` Festgestellt wurden ${slot(b.alkoholText)}.` : ''));
-        if (b.aat === 'ja') { const v = num(b.aatWert); t.push(`Ein freiwilliger Atemalkoholtest${has(b.aatZeit) ? ' um ' + fmtTime(b.aatZeit) : ''} ergab einen Wert von ${v != null ? deNum(v) + ' ‰' : PH('Wert')}.`); }
-        else if (b.aat === 'verweigert') t.push(`Einen Atemalkoholtest lehnte ${x.b.er} ab.`);
-        else if (b.aat === 'nein') t.push('Ein Atemalkoholtest wurde nicht durchgeführt.');
-      } else if (b.alkohol === 'nein') t.push(`Anhaltspunkte für eine Beeinflussung ${x.b.firstGen} durch Alkohol, Drogen oder Medikamente ergaben sich nicht.`);
-      const fs = { ja: `${x.b.Er} legte einen Führerschein vor.`, nein: `Einen Führerschein führte ${x.b.er} nicht mit.`, keine: `${x.b.Er} ist nach eigenen Angaben bzw. den Ermittlungen nicht im Besitz einer Fahrerlaubnis.` }[b.fs];
-      if (fs) t.push(fs);
-      if (t.length) out.push(t.join(' '));
-    }
-    return out.join(' ');
+  /** Beschädigte Sache (statt eines Fahrzeugs) */
+  function sacheText(d, x) {
+    const u = get(d, 'ub02') || {};
+    const a = [`Bei der beschädigten Sache handelt es sich um ${has(u.sache) ? slot(u.sache) : PH('Sache')}.`];
+    if (has(u.sacheEigentuemer)) a.push(`Eigentümer bzw. zuständig ist ${slot(u.sacheEigentuemer)}.`);
+    if (has(u.sacheSchaden)) a.push(`An der Sache ${slot(u.sacheSchaden)}.`);
+    if (u.sacheFremdlack === 'ja') a.push(has(u.sacheFarbe) ? `An der Anstoßstelle fand sich ${slot(u.sacheFarbe)}.` : 'An der Anstoßstelle wurden Fremdlack- bzw. Fremdmaterialanhaftungen festgestellt.');
+    else if (u.sacheFremdlack === 'nein') a.push('Fremdlack- oder Fremdmaterialanhaftungen waren an der Anstoßstelle nicht erkennbar.');
+    const w = num(u.wert);
+    if (w != null) a.push(`Die Höhe des Sachschadens wird auf ca. ${euro(w)} geschätzt.`);
+    return a.join(' ');
   }
-
-  /* ---------- 2.5 Spuren an sonstigen Gegenständen ---------- */
-  function sonstGegenst(d) {
-    const x = ctx(d), u = get(d, 'ub02') || {}, s = get(d, 'spuren.sonst') || {};
-    const out = [];
-    if (!x.istFz) {
-      const a = [`Bei der beschädigten Sache handelt es sich um ${has(u.sache) ? slot(u.sache) : PH('Sache')}.`];
-      if (has(u.sacheEigentuemer)) a.push(`Eigentümer bzw. zuständig ist ${slot(u.sacheEigentuemer)}.`);
-      if (has(u.sacheSchaden)) a.push(`An der Sache ${slot(u.sacheSchaden)}.`);
-      if (u.sacheFremdlack === 'ja') a.push(has(u.sacheFarbe) ? `An der Anstoßstelle fand sich ${slot(u.sacheFarbe)}.` : 'An der Anstoßstelle wurden Fremdlack- bzw. Fremdmaterialanhaftungen festgestellt.');
-      else if (u.sacheFremdlack === 'nein') a.push('Fremdlack- oder Fremdmaterialanhaftungen waren an der Anstoßstelle nicht erkennbar.');
-      const w = num(u.wert);
-      if (w != null) a.push(`Die Höhe des Sachschadens wird auf ca. ${euro(w)} geschätzt.`);
-      out.push(a.join(' '));
-    }
-    x.weitere.filter(e => e.w.typ === 'sache').forEach(e => {
-      const a = [`Zudem beschädigte der Verursacher ${has(e.w.sache) ? slot(e.w.sache) : PH('Sache')} (${e.nr}).`];
-      if (has(e.w.schaden)) a.push(sent(e.w.schaden));
-      if (num(e.w.wert) != null) a.push(`Die Höhe des Sachschadens wird auf ca. ${euro(e.w.wert)} geschätzt.`);
-      out.push(a.join(' '));
-    });
-    if (s.vorhanden === 'ja') out.push(`Weitere Spuren fanden sich an ${has(s.text) ? slot(s.text) : PH('Gegenstand')}.`);
-    else if (s.vorhanden === 'nein' && x.istFz && !out.length) out.push('Spuren an sonstigen Gegenständen (Verkehrseinrichtungen, Gebäude, Zäune) wurden nicht festgestellt.');
-    else if (!has(s.vorhanden) && x.istFz && !out.length) out.push(PH('Spuren an sonstigen Gegenständen: ja/nein'));
-    return out.join('\n\n');
+  function weitereSache(e) {
+    const a = [`Zudem wurde ${has(e.w.sache) ? slot(e.w.sache) : PH('Sache')} beschädigt.`];
+    if (has(e.w.schaden)) a.push(sent(e.w.schaden));
+    if (num(e.w.wert) != null) a.push(`Die Höhe des Sachschadens wird auf ca. ${euro(e.w.wert)} geschätzt.`);
+    return a.join(' ');
   }
 
   /* ======================= 3 Subjektiver Befund ======================= */
-  /* ---------- 3.1 Beteiligte: UB 01, dann UB 02 ---------- */
+  /* ---------- Beteiligte: UB 01 nur, wenn die Person am Steuer ermittelt ist ---------- */
   function beteiligte(d) {
-    const x = ctx(d);
-    return 'UB 01\n' + ub01Angaben(d, x) + '\n\nUB 02\n' + ub02Angaben(d, x);
+    const x = ctx(d), g = ub02Angaben(d, x);
+    return x.ermittelt ? 'UB 01\n' + ub01Angaben(d, x) + '\n\nUB 02\n' + g : g;
   }
   function ub01Angaben(d, x) {
-    if (!x.ermittelt) return x.hinweise ? 'Die Person, die das Verursacherfahrzeug zum Unfallzeitpunkt führte, konnte bislang nicht ermittelt werden; Angaben liegen nicht vor.' : 'Der Unfallverursacher ist unbekannt; Angaben liegen nicht vor.';
     const b = get(d, 'taeter.person') || {}, e = get(d, 'taeter.ermittlung') || {};
     const t = [];
     const weg = e.weg || (e.anschrift === 'ja' ? 'anschrift' : '');
@@ -1858,16 +2062,27 @@
       t.push(`${x.b.FirstNom} wurde${wie} als ${fuehrer(x.b)} des Verursacherfahrzeugs ermittelt${halter}.`);
     }
     if (b.dolmetscher === 'ja') t.push('Belehrung und Befragung erfolgten unter Hinzuziehung eines Dolmetschers.');
-    const durch = has(b.belehrtVon) ? ' durch ' + str(b.belehrtVon) : '';
+    const durch = has(b.belehrtVon) ? ' durch ' + str(b.belehrtVon) : '', gg = gegenueber(d, b);
+    let ein = '';
     if (b.belehrt === 'ja') {
-      t.push({
-        angaben: `Nach Beschuldigtenbelehrung${durch} machte ${x.b.er} sinngemäß folgende Angaben:\n${has(b.text) ? sent(b.text) : PH('Einlassung')}`,
-        keine: `Nach Beschuldigtenbelehrung${durch} machte ${x.b.er} keine Angaben zur Sache.`,
-        verweigert: `Nach Beschuldigtenbelehrung${durch} verweigerte ${x.b.er} Angaben zur Sache und verwies auf ${x.b.poss('akk', 'm')} Rechtsbeistand.`
-      }[b.einlassung] || `${x.b.Er} wurde als ${x.b.g === 'm' ? 'Beschuldigter' : x.b.g === 'w' ? 'Beschuldigte' : 'beschuldigte Person'} belehrt.`);
-    } else if (b.belehrt === 'nein') t.push(`Eine Beschuldigtenbelehrung erfolgte vor Ort nicht; ${x.b.er} wurde lediglich informatorisch befragt.`);
-    else t.push(PH('Belehrung und Einlassung'));
-    return t.join(' ');
+      ein = {
+        angaben: `Nach erfolgter Beschuldigtenbelehrung${durch} machte ${x.b.er} ${gg} sinngemäß folgende Angaben:\n${has(b.text) ? sent(b.text) : PH('Einlassung')}`,
+        keine: `Nach erfolgter Beschuldigtenbelehrung${durch} machte ${x.b.er} keine Angaben zur Sache.`,
+        verweigert: `Nach erfolgter Beschuldigtenbelehrung${durch} verweigerte ${x.b.er} Angaben zur Sache und verwies auf ${x.b.poss('akk', 'm')} Rechtsbeistand.`
+      }[b.einlassung] || `${x.b.Er} wurde als ${x.b.g === 'm' ? 'Beschuldigter' : x.b.g === 'w' ? 'Beschuldigte' : 'beschuldigte Person'} belehrt.`;
+    } else if (b.belehrt === 'nein') ein = `Eine Beschuldigtenbelehrung erfolgte vor Ort nicht; ${x.b.er} wurde lediglich informatorisch befragt.`;
+    else ein = PH('Belehrung und Einlassung');
+    // Feststellungen zur Verkehrstüchtigkeit und zum Führerschein
+    const v = [];
+    if (b.alkohol === 'ja') {
+      v.push(`Bei ${x.b.dat} ergaben sich Anzeichen für eine Beeinflussung durch Alkohol, Drogen oder Medikamente${has(b.alkoholText) ? `; festgestellt wurden ${slot(b.alkoholText)}` : ''}.`);
+      if (b.aat === 'ja') { const w = num(b.aatWert); v.push(`Ein freiwilliger Atemalkoholtest${has(b.aatZeit) ? ' um ' + fmtTime(b.aatZeit) : ''} ergab einen Wert von ${w != null ? deNum(w) + ' ‰' : PH('Wert')}.`); }
+      else if (b.aat === 'verweigert') v.push(`Einen Atemalkoholtest lehnte ${x.b.er} ab.`);
+      else if (b.aat === 'nein') v.push('Ein Atemalkoholtest wurde nicht durchgeführt.');
+    } else if (b.alkohol === 'nein') v.push(`Anhaltspunkte für eine Beeinflussung durch Alkohol, Drogen oder Medikamente ergaben sich bei ${x.b.dat} nicht.`);
+    const fs = { ja: `${x.b.Er} legte einen Führerschein vor.`, nein: `Einen Führerschein führte ${x.b.er} nicht mit.`, keine: `${x.b.Er} ist nach eigenen Angaben bzw. den Ermittlungen nicht im Besitz einer Fahrerlaubnis.` }[b.fs];
+    if (fs) v.push(fs);
+    return B(P(...t, ein.includes('\n') ? '' : ein), ein.includes('\n') ? ein : '', v.join(' '));
   }
   /** Wie ist die Person auf den Schaden aufmerksam geworden? (indirekte Rede) */
   function aufmerksamSatz(x, g, rk, ohneZeit) {
@@ -1881,25 +2096,24 @@
       beobachtet: `${x.g.Er} habe den Unfall selbst beobachtet.`
     }[g.aufmerksam] || '';
   }
+  /** Hat die geschädigte Person den Unfall selbst wahrgenommen (gesehen, gehört, im Fahrzeug erlebt)? */
+  const geschSah = (d, x) => x.fahrend || ['beobachtet', 'geraeusch'].includes(get(d, 'gesch.aufmerksam'));
   function ub02Angaben(d, x) {
     const g = get(d, 'gesch') || {};
     if (!x.erreicht) {
       const wer = x.istFz ? `Halter des Fahrzeugs ist nach der Halterabfrage ${x.g.firstNom}.` : `Eigentümer der Sache ist ${x.g.firstNom}.`;
       return `${wer} ${x.g.Er} konnte bislang nicht erreicht werden; Angaben liegen daher nicht vor.`;
     }
-    const anw = { vorort: ' war bei der Unfallaufnahme vor Ort anwesend.', wache: ' erschien zur Protokollaufnahme auf der Polizeiwache.', telefon: ' wurde telefonisch erreicht und befragt.' }[x.kontakt] || '';
+    const anw = { vorort: 'war bei der Unfallaufnahme vor Ort', wache: 'erschien zur Protokollaufnahme auf der Polizeiwache', telefon: 'wurde telefonisch erreicht und befragt' }[x.kontakt] || '';
     const fem = x.g.fem && x.g.g === 'w';
-    const H = fem ? 'Halterin' : 'Halter', F = fem ? 'Führerin' : 'Führer';
-    const rolle = {
-      halterfahrer: `${x.g.Er} ist ${H} und ${F} des Fahrzeugs.`,
-      halter: `${x.g.Er} ist ${H} des Fahrzeugs.`,
-      fahrer: `${x.g.Er} ist ${F}, nicht jedoch ${H} des Fahrzeugs.${has(g.firma) ? ` Halter des Fahrzeugs ist ${slot(g.firma)}.` : ''}`,
-      nutzer: `${x.g.Er} ist nutzungsberechtigt.${has(g.firma) ? ` Halter des Fahrzeugs ist ${slot(g.firma)}.` : ''}`,
-      eigentuemer: `${x.g.Er} ist ${fem ? 'Eigentümerin' : 'Eigentümer'} der beschädigten Sache.`,
-      zustaendig: `${x.g.Er} ist für die beschädigte Sache zuständig.${has(g.firma) ? ` Eigentümer der Sache ist ${slot(g.firma)}.` : ''}`
+    const H = fem ? 'Halterin' : 'Halter', Fw = fem ? 'Führerin' : 'Führer';
+    const appos = {
+      halterfahrer: `${H} und ${Fw} des Fahrzeugs`, halter: `${H} des Fahrzeugs`, fahrer: `${Fw}, nicht jedoch ${H} des Fahrzeugs`,
+      nutzer: `${fem ? 'Nutzungsberechtigte' : 'Nutzungsberechtigter'} des Fahrzeugs`, eigentuemer: `${fem ? 'Eigentümerin' : 'Eigentümer'} der beschädigten Sache`, zustaendig: 'für die beschädigte Sache zuständig'
     }[g.rolle] || '';
-    const kopf = anw ? `${x.g.FirstNom}${anw} ${rolle}`.trim() : rolle ? rolle.replace(x.g.Er + ' ', x.g.FirstNom + ' ') : `${x.g.FirstNom}:`;
-    const bel = g.belehrt === 'ja' ? `Nach zeugenschaftlicher Belehrung${has(g.belehrtVon) ? ' durch ' + str(g.belehrtVon) : ''} gab ${x.g.er} sinngemäß Folgendes an:` : g.belehrt === 'nein' ? `Im Rahmen der informatorischen Befragung gab ${x.g.er} sinngemäß Folgendes an:` : `${PH('Belehrung')} ${cap(x.g.er)} gab sinngemäß Folgendes an:`;
+    const firma = has(g.firma) && ['fahrer', 'nutzer'].includes(g.rolle) ? ` Halter des Fahrzeugs ist ${slot(g.firma)}.` : has(g.firma) && g.rolle === 'zustaendig' ? ` Eigentümer der Sache ist ${slot(g.firma)}.` : '';
+    const kopf = (anw ? (appos ? `${x.g.FirstNom}, ${appos}, ${anw}.` : `${x.g.FirstNom} ${anw}.`) : appos ? `${x.g.FirstNom} ist ${appos}.` : '') + firma;
+    const bel = einleitung(d, g, kopf ? x.g.er : x.g.firstNom);
     // Welche Vorlage? Frei, wenn gewählt oder Freitext vorhanden; „selbst beobachtet“ braucht eigene Worte.
     const raw = g.modus === 'beobachtet' ? 'frei' : g.modus;
     let modus = raw || (has(g.freitext) || g.aufmerksam === 'beobachtet' ? 'frei' : x.geparkt ? 'abgestellt' : 'kurz');
@@ -1920,7 +2134,6 @@
       ang = get(d, 'ub02.park.abgestelltVon') === 'andere'
         ? `${cap(x.g.poss('nom', vehicleG(x.fz02)))} ${fzNoun(x.fz02, 'nom')} sei${ab ? ' ' + ab : ''} von einer anderen Person ${ortKurz(d, true)} ${parkArt(d)} worden.`
         : `${x.g.Er} habe ${fzRef}${ab ? ' ' + ab : ''} ${ortKurz(d, true)} ${parkArt(d)}.`;
-      // Stand beim Abstellen (Frage aus dem Vor-Ort-Modus)
       ang += { ja: ' Zu diesem Zeitpunkt sei das Fahrzeug an den nunmehr beschädigten Stellen unbeschädigt gewesen.', unsicher: ` Ob das Fahrzeug zu diesem Zeitpunkt an den betroffenen Stellen bereits Beschädigungen aufgewiesen habe, könne ${x.g.er} nicht sicher sagen.`, nein: ' An den betroffenen Stellen hätten bereits zuvor Beschädigungen bestanden.' }[vorher] || '';
       const auf = aufmerksamSatz(x, g, rk, 'Später');
       ang += ' ' + (auf || `Bei ${x.g.poss('dat', 'w')} Rückkehr${rk ? ' ' + rk : ''} habe ${x.g.er} das Fahrzeug beschädigt vorgefunden.`);
@@ -1939,6 +2152,8 @@
       if (has(g.standort)) ang += ` Zum Unfallzeitpunkt habe ${x.g.er} sich ${slot(g.standort)} befunden.`;
     }
     if (has(g.ergaenzung) && modus !== 'frei') ang += ' ' + sent(g.ergaenzung);
+    // Gezielte Fragen, ob der Unfall zu bemerken war – nur, wenn die Person ihn selbst wahrgenommen hat
+    const frage = geschSah(d, x) ? nachfrage(x, g.bem, modus === 'frei' ? g.freitext : '', x.g.er) : '';
     const nach = [];
     const sch = num(g.schaden);
     if (sch != null) nach.push(`Den entstandenen Schaden bezifferte ${x.g.er} auf ca. ${euro(sch)}.`);
@@ -1946,95 +2161,161 @@
     // Steht der Stand beim Abstellen schon in der Schilderung, wird er hier nicht wiederholt
     const altGesagt = modus === 'abgestellt' && ((vorher === 'ja' && g.altschaden === 'nein') || (vorher === 'unsicher' && g.altschaden === 'unsicher'));
     if (alt && x.istFz && !altGesagt) nach.push(alt);
-    return B(kopf, bel + '\n' + ang.replace(/\s+/g, ' ').trim(), nach.join(' '));
+    const beschr = geschSah(d, x) ? beschrTexte(d, g, x.g.nom, { er: x.g.er }) : [];
+    return B(kopf, bel + '\n' + ang.replace(/\s+/g, ' ').trim() + (frage ? '\n' + frage : ''), nach.join(' '), absatz(beschr));
   }
 
-  /* ---------- 3.2 Zeugen ---------- */
+  /* ---------- Beschreibungen aus den Zusatzbausteinen (Personen, Fahrzeuge) bei der Person, die sie abgegeben hat ---------- */
+  const BESCHR = [['pb', 'pbd', () => root.WPB && root.WPB.core], ['fz', 'fzd', () => root.WFZ && root.WFZ.core]];
+  /** „Die Zeugin beschrieb den Fahrzeugführer wie folgt: …“ – h = Person mit h.pb / h.fz (Kennungen), wer = Satzgegenstand. */
+  function beschrTexte(d, h, wer, pr) {
+    const out = [];
+    for (const [feld, stand, M] of BESCHR) {
+      const core = M(), D = get(d, stand) || {}; if (!core) continue;
+      const L = arr(h && h[feld]).map(id => D[id]).filter(Boolean), o = { wer, pr, art: 'verkehr' };
+      const T = L.map(b => core.text(b, o)).filter(Boolean);
+      const ein = T.length && typeof core.einleitung === 'function' ? core.einleitung(L, o) : '';
+      if (T.length) out.push(ein ? `${ein}\n${T[0]}` : T[0], ...T.slice(1));
+    }
+    return out;
+  }
+  /** Beschreibungen, die bei keiner Person stehen – sie gehören zu den Hinweisen auf den Verursacher. */
+  function freieBeschr(d, x) {
+    const bei = new Set([...x.zeugen.flatMap(z => [...arr(z.z.pb), ...arr(z.z.fz)]), ...arr(get(d, 'gesch.pb')), ...arr(get(d, 'gesch.fz'))]);
+    const h = { pb: Object.keys(get(d, 'pbd') || {}).filter(id => !bei.has(id)), fz: Object.keys(get(d, 'fzd') || {}).filter(id => !bei.has(id)) };
+    return beschrTexte(d, h, '', null);
+  }
+  /** Mehrere Beschreibungen untereinander: Listen durch eine Leerzeile getrennt, Fließtexte direkt nacheinander. */
+  const absatz = T => T.filter(Boolean).reduce((s, t, k, A) => (k ? s + (/\n/.test(A[k - 1]) || /\n/.test(t) ? '\n\n' : '\n') + t : t), '');
+
+  /* ---------- Gezielte Nachfrage: Woran musste die Person am Steuer den Unfall bemerken? ---------- */
+  /**
+   * „Auf gezielte Nachfrage gab sie an, dass der Anstoß einen lauten Knall verursacht habe und der Fahrzeugführer angehalten
+   * habe, ausgestiegen sei und sich den Schaden angesehen habe.“ – was schon in der Aussage steht, wird nicht wiederholt.
+   */
+  function nachfrage(x, keys, text, er) {
+    const schon = new Set(C.bemerkenAus(text));
+    const E = arr(keys).map(k => C.BEM[k]).filter(b => b && b.c && !schon.has(b.k));
+    if (!E.length) return '';
+    const F = x.f;
+    const teil = L => { const S = L.filter(b => b.s === 'satz').map(b => form(b.kj, F)), T = ordne(uniq(L.filter(b => b.s === 'tat').flatMap(b => liste(form(b.kj, F))))); if (T.length) S.push(`${F.nom} ${joinList(T)}`); return joinList(S); };
+    const pro = E.filter(b => b.g !== 'gegen'), con = E.filter(b => b.g === 'gegen');
+    return P(pro.length ? `Auf gezielte Nachfrage gab ${er} an, dass ${teil(pro)}.` : '', con.length ? `${pro.length ? 'Einschränkend' : 'Auf gezielte Nachfrage'} gab ${er} an, dass ${teil(con)}.` : '');
+  }
+
+  /* ---------- Zeugen (nur, wenn es welche gibt) ---------- */
   function zeugenText(d) {
     const x = ctx(d);
-    if (!x.zeugen.length) return get(d, 'zg.vorhanden') === 'ja' ? PH('Zeugen erfassen') : 'Unmittelbare Unfallzeugen konnten nicht festgestellt werden.';
-    return x.zeugen.map(({ z, p, nr }) => {
-      const t = [];
-      const knall = p.g === 'w' ? 'Knallzeugin' : 'Knallzeuge';
-      t.push({ sicht: `${p.FirstNom} beobachtete den Unfall unmittelbar.`, knall: `${p.FirstNom} wurde durch ein Anstoßgeräusch auf den Vorfall aufmerksam (${knall}).`, nachher: `${p.FirstNom} traf nachträgliche Feststellungen; den Unfall selbst nahm ${p.er} nicht wahr.` }[z.art] || `${p.FirstNom}:`);
-      if (z.mitteiler === 'ja') t.push(`${p.Er} verständigte die Polizei.`);
-      if (z.art !== 'nachher') {
-        const ent = num(z.entfernung);
-        const sicht = z.art === 'sicht' ? { frei: 'mit freier Sicht auf die Unfallstelle', eingeschraenkt: 'mit eingeschränkter Sicht auf die Unfallstelle' }[z.sicht] : '';
-        const teile = [has(z.standort) ? slot(z.standort) : '', ent != null ? 'in ca. ' + ent + ' m Entfernung' : '', sicht].filter(Boolean);
-        if (teile.length) t.push(`Zum Unfallzeitpunkt befand ${p.er} sich ${teile.join(', ')}.`);
-      }
-      const bel = z.belehrt === 'ja' ? `Nach zeugenschaftlicher Belehrung gab ${p.er} sinngemäß an:` : z.belehrt === 'nein' ? `Bei der informatorischen Befragung gab ${p.er} sinngemäß an:` : `${PH('Belehrung')} ${p.Er} gab sinngemäß an:`;
-      const nachText = [];
-      if (z.art !== 'nachher') {
-        const we = { ja: `${p.Er} würde den Fahrzeugführer bzw. das Fahrzeug wiedererkennen.`, evtl: `${p.Er} hält ein Wiedererkennen für möglich.`, nein: `${p.Er} könnte den Fahrzeugführer bzw. das Fahrzeug nicht wiedererkennen.` }[z.wiedererkennen];
-        if (we) nachText.push(we);
-      }
-      if (z.medien === 'ja') nachText.push(`${p.Er} fertigte Foto- bzw. Videoaufnahmen${z.medienGesichert === 'ja' ? ', die übernommen und gesichert wurden' : ''}.`);
-      const er = { telefon: `${p.Er} war nur telefonisch erreichbar; eine nachträgliche Kontaktaufnahme ist erforderlich.`, spaeter: `${p.Er} ist nachträglich zu kontaktieren.` }[z.erreichbar];
-      if (er) nachText.push(er);
-      return `${nr}\n${t.join(' ')} ${bel}\n${has(z.angaben) ? sent(z.angaben) : PH('Angaben')}${nachText.length ? '\n' + nachText.join(' ') : ''}`;
-    }).join('\n\n');
+    if (!x.zeugen.length) return get(d, 'zg.vorhanden') === 'ja' ? PH('Zeugen erfassen') : '';
+    const viele = x.zeugen.length > 1;
+    return x.zeugen.map(zz => (viele ? `${zz.nr}\n` : '') + zeugeBlock(d, x, zz)).join('\n\n');
+  }
+  function zeugeBlock(d, x, { z, p }) {
+    const rel = { m: 'der', w: 'die' }[p.g] || 'die';
+    const wer = p.FirstNom + (z.mitteiler === 'ja' ? `, ${rel} die Polizei verständigt hatte,` : '');
+    const wahr = { sicht: 'beobachtete den Unfall unmittelbar', knall: `wurde durch ein Anstoßgeräusch auf den Vorfall aufmerksam (${p.g === 'w' ? 'Knallzeugin' : 'Knallzeuge'})`, nachher: `traf nachträgliche Feststellungen; den Unfall selbst nahm ${p.er} nicht wahr` }[z.art] || '';
+    let wo = '';
+    if (z.art !== 'nachher') {
+      const ent = num(z.entfernung);
+      const stand = [has(z.standort) ? slot(z.standort) : '', ent != null ? `ca. ${ent} m entfernt` : ''].filter(Boolean).join(', ');
+      const sicht = z.art === 'sicht' ? { frei: 'hatte freie Sicht auf die Unfallstelle', eingeschraenkt: 'hatte nur eingeschränkte Sicht auf die Unfallstelle' }[z.sicht] || '' : '';
+      wo = [stand ? `befand sich ${stand}` : '', sicht].filter(Boolean).join(stand && sicht ? (stand.includes(',') ? ', und ' : ' und ') : '');
+    }
+    let kopf = '';
+    if (wahr) kopf = `${wer} ${wahr}${wo ? `; ${p.er} ${wo}` : ''}.`;
+    else if (wo) kopf = `${wer} ${wo}.`;
+    else if (z.mitteiler === 'ja') kopf = `${p.FirstNom} verständigte die Polizei.`;
+    const ein = einleitung(d, z, kopf ? p.er : p.firstNom);
+    const frage = z.art !== 'nachher' ? nachfrage(x, z.bem, z.angaben, p.er) : '';
+    const beschr = beschrTexte(d, z, p.nom, { er: p.er });
+    const nach = [];
+    if (z.art !== 'nachher' && !arr(z.pb).some(id => ((get(d, 'pbd') || {})[id] || {}).wlv)) {
+      const we = { ja: `${p.Er} würde den Fahrzeugführer bzw. das Fahrzeug wiedererkennen.`, evtl: `${p.Er} hält ein Wiedererkennen für möglich.`, nein: `${p.Er} könnte den Fahrzeugführer bzw. das Fahrzeug nicht wiedererkennen.` }[z.wiedererkennen];
+      if (we) nach.push(we);
+    }
+    if (z.medien === 'ja') nach.push(`${p.Er} fertigte Foto- bzw. Videoaufnahmen${z.medienGesichert === 'ja' ? ', die übernommen und gesichert wurden' : ''}.`);
+    const er = { telefon: `${p.Er} war nur telefonisch erreichbar; eine nachträgliche Kontaktaufnahme ist erforderlich.`, spaeter: `${p.Er} ist nachträglich zu kontaktieren.` }[z.erreichbar];
+    if (er) nach.push(er);
+    return B(`${P(kopf, ein)}\n${has(z.angaben) ? sent(z.angaben) : PH('Angaben')}${frage ? '\n' + frage : ''}`, absatz(beschr), nach.join(' '));
   }
 
-  /* ---------- 3.3 Dritte ---------- */
+  /* ---------- Dritte (nur, wenn jemand etwas mitgeteilt hat) ---------- */
   function dritteText(d) {
     const dr = get(d, 'dritte') || {};
-    if (dr.vorhanden === 'ja') return has(dr.text) ? sent(dr.text) : PH('Angaben Dritter');
-    return 'Sonstige Angaben Dritter liegen nicht vor.';
+    return dr.vorhanden === 'ja' ? (has(dr.text) ? sent(dr.text) : PH('Angaben Dritter')) : '';
+  }
+
+  /* ======================= Ermittlungen an der Halteranschrift ======================= */
+  /** Anschrift wie in „Allgemeines“: „Lindenweg 4, 33378 Rheda-Wiedenbrück“. */
+  const adrText = a => { a = a || {}; const s = [str(a.strasse), str(a.hausnr)].filter(Boolean).join(' '), o = [str(a.plz), str(a.ort)].filter(Boolean).join(' '); return [s, o].filter(Boolean).join(', '); };
+  function halterText(d, ref) {
+    const x = ctx(d), e = get(d, 'taeter.ermittlung') || {};
+    if (!x.hinweise || e.anschrift !== 'ja') return '';
+    const adr = adrText(e.adr), fzGen = (has(x.fz01.art) || has(x.fz01.marke) || has(x.fz01.kz)) ? ' ' + vehicle(x.fz01, 'gen', true) : ' des Verursacherfahrzeugs';
+    const wo = `die Halteranschrift${fzGen}${adr ? `, ${adr},` : ''}`;
+    const durch = e.durch || 'selbst', zeit = has(e.zeitA) ? fmtTime(e.zeitA) : '';
+    const wer = has(e.durchWer) ? slot(e.durchWer) : 'eine andere Streifenwagenbesatzung';
+    const out = [];
+    if (durch === 'selbst') out.push(`${zeit ? 'Gegen ' + zeit : 'Im Anschluss an die Unfallaufnahme'} wurde ${wo} aufgesucht.`);
+    else {
+      out.push(`Die Ermittlungen an ${wo.replace(/^die /, 'der ')} führte ${wer} durch${zeit ? ` (gegen ${zeit})` : ''}.`);
+      if (durch === 'zuarbeit') { out.push('Das Ergebnis ist in deren Zuarbeit festgehalten, die dem Vorgang beiliegt.'); return out.join(' '); }
+    }
+    const nach = durch === 'andere' ? 'Nach deren Mitteilung ' : '';
+    const r = [];
+    if (e.fzAngetroffen === 'ja') {
+      const warm = { ja: '; die Motorhaube war noch warm', nein: '; die Motorhaube war kalt' }[e.fzWarm] || '';
+      r.push(`${nach ? nach + 'stand' : 'Das Verursacherfahrzeug stand'} ${nach ? 'das Verursacherfahrzeug ' : ''}${has(e.fzOrt) ? slot(e.fzOrt) : 'dort'}${warm}.`);
+      r.push(`Die Beschädigungen am Fahrzeug sind unter ${ref('fz')} beschrieben.`);
+    } else if (e.fzAngetroffen === 'nein') r.push(`${nach ? nach + 'wurde' : 'Das Verursacherfahrzeug wurde'} ${nach ? 'das Verursacherfahrzeug ' : ''}dort nicht angetroffen.`);
+    const b = get(d, 'taeter.person') || {};
+    const H = x.ermittelt && b.halter === 'ja' && x.b.g === 'w' ? 'Die Halterin' : 'Der Halter';
+    const ht = has(e.halterText) ? sent(e.halterText) : '';
+    if (e.halterAngetroffen === 'ja' && /^(Der|Die) Halter(in)?\b/.test(ht)) r.push(ht.replace(/^(Der|Die) (Halter(in)?)/, '$1 dort angetroffene $2'));
+    else {
+      if (e.halterAngetroffen === 'ja') r.push(`${H} wurde dort angetroffen.`);
+      else if (e.halterAngetroffen === 'nein') r.push(`${H} wurde nicht angetroffen.`);
+      if (ht) r.push(ht);
+    }
+    if (x.ermittelt && (e.weg || 'anschrift') === 'anschrift') r.push(`Als ${fuehrer(x.b)} des Fahrzeugs zum Unfallzeitpunkt wurde dabei ${x.b.nom} ermittelt (siehe ${ref('ub')}).`);
+    else if (e.fahrerErmittelt === 'nein') r.push('Die Person, die das Fahrzeug zum Unfallzeitpunkt führte, konnte bislang nicht ermittelt werden.');
+    return B(out.join(' '), r.join(' '));
   }
 
   /* ======================= 4 Zusammenfassung und eigene Schlussfolgerungen ======================= */
-  /* ---------- Hinweise auf den Verursacher (Teil von 4.1) ---------- */
+  /* ---------- Hinweise auf den Verursacher (Teil der Deutung) ---------- */
   function hinweiseText(d, x) {
     const t = get(d, 'taeter') || {};
     if (!x.hinweise) return has(t.hinweise) ? 'Hinweise auf den Unfallverursacher bzw. das Verursacherfahrzeug ergaben sich nicht.' : PH('Hinweise auf den Verursacher: ja/nein');
     const out = [];
-    const qs = arr(t.quelle);
+    // Woher: was gewählt ist – sonst, was sich aus den Antworten ergibt (Zeugen, Zettel, eigene Beobachtung)
+    let qs = arr(t.quelle);
+    if (!qs.length) qs = [x.zeugen.some(z => z.z.art !== 'nachher') ? 'zeuge' : '', get(d, 'taeter.verhalten.zettel') === 'ja' ? 'zettel' : '', geschSah(d, x) ? 'gesch' : ''].filter(Boolean);
     const ang = [qs.includes('zeuge') ? (x.zeugen.length === 1 ? x.zeugen[0].p.gen + ' (' + x.zeugen[0].nr + ')' : 'der Zeugen') : '', qs.includes('gesch') ? x.g.gen : ''].filter(Boolean);
     const Q = { zettel: 'einem am Fahrzeug hinterlassenen Zettel', kamera: 'Videoaufzeichnungen', teile: 'aufgefundenen Fahrzeugteilen', spuren: 'dem Spurenbild', selbst: 'der Selbstmeldung des Verursachers' };
     const q = [ang.length ? 'den Angaben ' + joinList(ang) : '', ...qs.map(k => Q[k])].filter(Boolean);
-    out.push(`Hinweise auf den Unfallverursacher ergaben sich${q.length ? ' aus ' + joinList(q) : ''}.`);
-    const f = t.fz || {};
+    const s1 = q.length ? `Hinweise auf den Verursacher ergaben sich aus ${joinList(q)}` : 'Es ergaben sich Hinweise auf den Verursacher';
+    const f = t.fz || {}, fr = has(f.fluchtrichtung) ? slot(f.fluchtrichtung) : '';
     if (has(f.art) || has(f.marke) || has(f.farbe) || has(f.kz)) {
-      out.push(`Bei dem flüchtigen Fahrzeug soll es sich um ${vehicle(f, 'akk', true, true)} handeln.`);
-    }
+      const rel = { m: 'der', n: 'das', w: 'die' }[vehicleG(f)];
+      out.push(`${s1}: Danach handelt es sich bei dem flüchtigen Fahrzeug um ${vehicle(f, 'akk', true, true)}${fr ? `, ${rel} sich anschließend ${fr} entfernte` : ''}.`);
+    } else out.push(`${s1}.${fr ? ` Das Fahrzeug entfernte sich ${fr}.` : ''}`);
     if (has(f.besonderheiten)) out.push(`Besonderheiten am Fahrzeug: ${slot(f.besonderheiten)}.`);
-    if (has(f.fluchtrichtung)) out.push(`Das Fahrzeug entfernte sich ${slot(f.fluchtrichtung)}.`);
-    const pe = t.personen || {};
-    const n = num(pe.anzahl);
+    const pe = t.personen || {}, n = num(pe.anzahl);
     const fa = { m: 'ein Mann', w: 'eine Frau', u: 'eine Person, deren Geschlecht nicht sicher angegeben werden konnte' }[pe.fahrer];
-    if (n === 1) out.push(fa ? `Am Steuer saß ${fa}; weitere Insassen wurden nicht bemerkt.` : 'Im Fahrzeug befand sich nur eine Person.');
-    else if (n != null) out.push(`Im Fahrzeug befanden sich ${numWord(n, true)} Personen${fa ? '; am Steuer saß ' + fa : ''}.`);
-    else if (fa) out.push(`Am Steuer saß ${fa}.`);
-    if (has(pe.beschreibung)) out.push(`${x.f.Nom} wurde beschrieben als ${slot(pe.beschreibung)}.`);
+    const bs = has(pe.beschreibung) ? `, beschrieben als ${slot(pe.beschreibung)}` : '';
+    if (n === 1) out.push(fa ? `Am Steuer saß ${fa}${bs}; weitere Insassen wurden nicht bemerkt.` : `Im Fahrzeug befand sich nur eine Person${bs}.`);
+    else if (n != null) out.push(`Im Fahrzeug befanden sich ${numWord(n, true)} Personen${fa ? `; am Steuer saß ${fa}${bs}` : ''}.`);
+    else if (fa) out.push(`Am Steuer saß ${fa}${bs}.`);
+    else if (bs) out.push(`${x.f.Nom} wurde beschrieben als ${slot(pe.beschreibung)}.`);
     const we = { ja: `${x.f.Nom} würde nach den Angaben wiedererkannt werden.`, evtl: `Ein Wiedererkennen ${x.f.gen} wird für möglich gehalten.`, nein: `Ein Wiedererkennen ${x.f.gen} ist nach den Angaben nicht möglich.` }[pe.wiedererkennen];
     if (we) out.push(we);
     const v = t.verhalten || {};
-    const vh = [];
-    if (v.angehalten === 'ja') {
-      const a = [v.ausgestiegen === 'nein' ? 'hielt nach dem Anstoß zunächst an, ohne auszusteigen' : 'hielt nach dem Anstoß zunächst an'];
-      if (v.ausgestiegen === 'ja') a.push('stieg aus', 'sah sich den Schaden an');
-      const wz = num(v.wartezeit);
-      if (wz != null) a.push('verblieb ' + (wz === 0 ? 'nur wenige Augenblicke' : 'ca. ' + wz + ' Minute' + (wz === 1 ? '' : 'n')) + ' vor Ort');
-      a.push('entfernte sich dann');
-      vh.push(`${x.f.Nom} ${a.slice(0, -1).join(', ')} und ${a[a.length - 1]}.`);
-    } else if (v.angehalten === 'nein') vh.push(`${x.f.Nom} hielt nach dem Anstoß nicht an und setzte die Fahrt unmittelbar fort.`);
-    if (v.aufgefordert === 'ja') {
-      let von = slot(v.aufgefordertVon);
-      if (/^(den|die) geschädigten?$|^die geschädigte person$/i.test(von)) von = x.g.akk;
-      vh.push(`${x.f.Er} wurde${von ? (/^(von|vom|durch)\s/i.test(von) ? ' ' + von : ' durch ' + von) : ''} aufgefordert, am Unfallort zu bleiben, kam dem jedoch nicht nach.`);
-    } else if (v.aufgefordert === 'nein') vh.push('Eine Aufforderung, am Unfallort zu bleiben, erfolgte nicht.');
-    if (v.zettel === 'ja') vh.push(`${x.f.Nom} hinterließ am Fahrzeug ${x.g.gen} einen Zettel${has(v.zettelText) ? '; darauf war vermerkt: ' + slot(v.zettelText) : ''}.`);
-    else if (v.zettel === 'nein') vh.push(`Einen Zettel mit Kontaktdaten hinterließ ${x.f.er} nicht.`);
-    if (v.geraeusch === 'ja') vh.push(`Nach den Angaben war der Anstoß so deutlich wahrnehmbar, dass er ${x.f.dat} nicht entgangen sein dürfte.`);
-    else if (v.geraeusch === 'nein') vh.push(`Ob ${x.f.nom} den Anstoß bemerkt hat, ist nach den Angaben fraglich.`);
-    if (num(v.tempo) != null) vh.push(`Die Geschwindigkeit des Verursacherfahrzeugs wurde auf ca. ${num(v.tempo)} km/h geschätzt.`);
-    if (v.alkohol === 'ja') vh.push(`Geschildert wurden Anzeichen für eine Beeinflussung ${x.f.gen} durch Alkohol oder Drogen.${has(v.alkoholText) ? ` Dies zeigte sich an ${slot(v.alkoholText)}.` : ''}`);
-    else if (v.alkohol === 'nein') vh.push('Anzeichen für eine Beeinflussung durch Alkohol oder Drogen wurden nicht geschildert.');
-    return B(out.join(' '), vh.join(' '));
+    if (num(v.tempo) != null) out.push(`Die Geschwindigkeit des Verursacherfahrzeugs wurde auf ca. ${num(v.tempo)} km/h geschätzt.`);
+    if (v.alkohol === 'ja') out.push(`Geschildert wurden Anzeichen für eine Beeinflussung ${x.f.gen} durch Alkohol oder Drogen${has(v.alkoholText) ? `, die sich an ${slot(v.alkoholText)} zeigten` : ''}.`);
+    return B(out.join(' '), absatz(freieBeschr(d, x)));
   }
-  /* ---------- 4.1 Deutung und Zuordnung ---------- */
+  /* ---------- Deutung und Zuordnung ---------- */
   function deutung(d) {
     const x = ctx(d), b = get(d, 'bewertung') || {}, e = get(d, 'taeter.ermittlung') || {};
     const teile = arr(get(d, 'ub02.teile')).filter(t => t && has(t.name));
@@ -2053,16 +2334,89 @@
       out.push(`${subj} ${hs && vs ? 'sprechen' : 'spricht'} für ${art}.`);
     } else if (b.hergangArt === 'unklar') out.push('Aus dem Spurenbild lässt sich der Entstehungsvorgang der Beschädigungen nicht eindeutig ableiten.');
     const farben = [...new Set(teile.filter(t => t.fremdlack === 'ja' && has(t.farbe)).map(t => cap(str(t.farbe))))];
-    if (farben.length) out.push(`Die Fremdlackanhaftungen in der Farbe ${joinList(farben, 'bzw.')} lassen auf ein entsprechend lackiertes Verursacherfahrzeug schließen.`);
+    if (farben.length) out.push(`${out.length ? 'Zudem lassen die' : 'Die'} Fremdlackanhaftungen in der Farbe ${joinList(farben, 'bzw.')} ${out.length ? '' : 'lassen '}auf ein entsprechend lackiertes Verursacherfahrzeug schließen.`.replace('  ', ' '));
     if (x.angetroffen) {
-      const korr = { ja: `Das Schadensbild am Fahrzeug UB 01 korrespondiert in Anstoßhöhe und Verlauf mit den Beschädigungen am Fahrzeug ${x.g.gen}.`, teils: `Das Schadensbild am Fahrzeug UB 01 korrespondiert nur teilweise mit den Beschädigungen am Fahrzeug ${x.g.gen}.`, nein: `Das Schadensbild am Fahrzeug UB 01 korrespondiert nicht mit den Beschädigungen am Fahrzeug ${x.g.gen}.`, offen: `Ob das Schadensbild am Fahrzeug UB 01 mit den Beschädigungen am Fahrzeug ${x.g.gen} korrespondiert, konnte vor Ort nicht abschließend beurteilt werden.` }[e.schadenKorr];
+      const korr = { ja: `Das Schadensbild am Fahrzeug UB 01 korrespondiert in Anstoßhöhe und Verlauf mit den Beschädigungen am Fahrzeug ${x.g.gen}.`, teils: `Das Schadensbild am Fahrzeug UB 01 korrespondiert nur teilweise mit den Beschädigungen am Fahrzeug ${x.g.gen}.`, nein: `Das Schadensbild am Fahrzeug UB 01 korrespondiert nicht mit den Beschädigungen am Fahrzeug ${x.g.gen}.`, offen: `Ob das Schadensbild am Fahrzeug UB 01 mit den Beschädigungen am Fahrzeug ${x.g.gen} korrespondiert, konnte nicht abschließend beurteilt werden.` }[e.schadenKorr];
       if (korr) out.push(korr);
     }
     const manip = has(b.manipulationText) ? ' (Anhaltspunkte: ' + slot(b.manipulationText) + ')' : '';
     const man = { nein: 'Anhaltspunkte für einen vorgetäuschten oder manipulierten Verkehrsunfall ergaben sich nicht.', vermutung: `Es besteht die Vermutung, dass der Unfall vorgetäuscht bzw. manipuliert worden sein könnte${manip}. Dies wird der Sachbearbeitung mit gesondertem Vermerk mitgeteilt.`, konkret: `Es bestehen konkrete Verdachtsmomente für einen vorgetäuschten bzw. manipulierten Unfall${manip}. Die betreffende Person wurde als Beschuldigte belehrt; der Sachverhalt wird gesondert angezeigt.` }[b.manipulation];
     return B(hinweiseText(d, x), P(...out), man || '');
   }
-  /* ---------- 4.2 Vermutlicher Unfallhergang ---------- */
+
+  /* ---------- Wahrnehmbarkeit des Unfalls: der Bogen von den Beobachtungen zur Kenntnis vom Unfall ---------- */
+  /**
+   * Alle Hinweise, woran die Person am Steuer den Unfall bemerken musste: [{ b: Eintrag aus BEMERKEN, q: [Quellen], e: Zusatz }].
+   * Quellen: Zeuge (Eintrag aus ctx().zeugen), 'g' (geschädigte Person), 'a' (Angaben zum Verhalten ohne bestimmte Person).
+   */
+  function bemerkt(d, x) {
+    const by = new Map();
+    const add = (k, q, e) => { const b = C.BEM[k]; if (!b) return; let it = by.get(k); if (!it) { it = { b, q: [], e: e || {} }; by.set(k, it); } if (q && !it.q.includes(q)) it.q.push(q); };
+    x.zeugen.forEach(z => { if (z.z.art !== 'nachher') arr(z.z.bem).forEach(k => add(k, z)); });
+    if (geschSah(d, x)) arr(get(d, 'gesch.bem')).forEach(k => add(k, 'g'));
+    const v = get(d, 'taeter.verhalten') || {};
+    if (x.hinweise) {
+      if (v.angehalten === 'ja') add(v.ausgestiegen === 'ja' ? 'ausgestiegen' : 'angehalten', 'a');
+      else if (v.angehalten === 'nein') add('weiter', 'a');
+      const wz = num(v.wartezeit); if (v.angehalten === 'ja' && wz != null) add('verweilt', 'a', { min: wz });
+      if (v.aufgefordert === 'ja') { let von = slot(v.aufgefordertVon); if (/^(den|die) geschädigten?$|^die geschädigte person$/i.test(von)) von = x.g.akk; add('aufgefordert', 'a', { von }); }
+      if (v.zettel === 'ja') add('zettel', 'a', { text: has(v.zettelText) ? slot(v.zettelText) : '' });
+      if (v.geraeusch === 'ja') add('deutlich', 'a'); else if (v.geraeusch === 'nein') add('fraglich', 'a');
+    }
+    if (by.has('ausgestiegen')) by.delete('angehalten'); // „anhielt, ausstieg …“ steckt schon darin
+    return C.BEMERKEN.filter(b => by.has(b.k)).map(b => by.get(b.k));
+  }
+  /** Spricht das Schadensbild für einen deutlichen Anstoß? Eindrückungen, Brüche, abgelöste Teile, Splitter am Boden. */
+  const SCHWER = { delle: 'eine Delle', beule: 'eine Beule', deform: 'eine Deformierung', riss: 'ein Riss', bruch: 'ein Bruch', abriss: 'ein teilweise abgelöstes Fahrzeugteil', glas: 'ein Glasbruch', eindruck: 'eine Eindruckstelle' };
+  function schadensbild(d) {
+    const L = arr(get(d, 'ub02.teile')).filter(t => t && has(t.name) && t.alt !== 'ja').map(t => { const a = arr(t.arten).filter(k => SCHWER[k]); return a.length ? `${joinList(a.map(k => SCHWER[k]))} ${C.partAt(t.name).replace(/^A/, 'a')}` : ''; }).filter(Boolean);
+    const teile = get(d, 'spuren.fz.fremdteile') === 'ja' || arr(get(d, 'spuren.fahrbahn.arten')).includes('teile');
+    const splitter = !teile && arr(get(d, 'spuren.fahrbahn.arten')).includes('splitter');
+    return { L, teile, splitter, da: L.length > 0 || teile || splitter };
+  }
+  function bemerkenText(d) {
+    const x = ctx(d), F = x.ermittelt ? x.b : x.f, S = schadensbild(d);
+    const E = bemerkt(d, x), pro = E.filter(e => e.b.g !== 'gegen'), con = E.filter(e => e.b.g === 'gegen');
+    if (!pro.length && !con.length && !S.da) return '';
+    const quelle = q => (q === 'g' ? x.g.firstNom : `${q.p.nom} (${q.nr})`);
+    const gruppen = L => { const m = new Map(); L.forEach(e => { const key = e.q.map(q => (typeof q === 'string' ? q : q.nr)).sort().join('|'); if (!m.has(key)) m.set(key, { q: e.q, L: [] }); m.get(key).L.push(e); }); return [...m.values()]; };
+    let fWort = F.nom; // erst „der Fahrzeugführer“, danach „dieser“
+    const klausel = L => { const Sx = L.filter(e => e.b.s === 'satz').map(e => form(e.b.n, F, e.e)), T = ordne(uniq(L.filter(e => e.b.s === 'tat').flatMap(e => liste(form(e.b.n, F, e.e))))); if (T.length) { Sx.push(`${fWort} ${joinList(T)}`); fWort = dies(F); } return joinList(Sx); };
+    // Satzanfänge wechseln: „schilderte“, dann „gab zudem an“, dann „ergänzte“
+    let nter = 0;
+    const befund = (gr, gegen) => {
+      const wer = gr.q.filter(q => q !== 'a').map(quelle), k = klausel(gr.L), viele = wer.length > 1;
+      if (!wer.length) return `${gegen ? 'Allerdings ergibt sich aus den vorliegenden Angaben' : nter++ ? 'Aus den übrigen Angaben ergibt sich zudem' : 'Aus den vorliegenden Angaben ergibt sich'}, dass ${k}.`;
+      const verb = gegen ? (viele ? 'gaben allerdings an' : 'gab allerdings an') : [viele ? 'schilderten übereinstimmend' : 'schilderte', viele ? 'gaben zudem übereinstimmend an' : 'gab zudem an', viele ? 'ergänzten' : 'ergänzte'][Math.min(nter++, 2)];
+      return `${cap(joinList(wer))} ${verb}, dass ${k}.`;
+    };
+    const out = gruppen(pro).map(gr => befund(gr));
+    if (S.da) {
+      const sch = S.L.length ? `${cap(joinList(S.L))} ${S.L.length > 1 ? 'setzen' : 'setzt'} eine deutliche Krafteinwirkung voraus` : '';
+      const tl = S.teile ? `${sch ? 'zudem lösten sich' : 'Beim Anstoß lösten sich'} Teile, die an der Unfallstelle zurückblieben` : S.splitter ? `${sch ? 'zudem fanden sich' : 'An der Unfallstelle fanden sich'} Splitter, die beim Anstoß abgeplatzt waren` : '';
+      out.push(`${out.length ? 'Auch das Schadensbild spricht dafür' : 'Das Schadensbild spricht für einen deutlich wahrnehmbaren Anstoß'}: ${[sch, tl].filter(Boolean).join('; ')}.`);
+    }
+    // Der Bogen: Was folgt daraus für die Kenntnis vom Unfall?
+    const bogen = [];
+    const hoerK = pro.some(e => e.b.g === 'hoer' && !['ruhig', 'deutlich'].includes(e.b.k)), sicht = pro.some(e => e.b.g === 'sicht') || S.da;
+    const hoer = hoerK || pro.some(e => e.b.k === 'deutlich');
+    const adj = [hoerK ? 'hörbarer' : '', sicht ? 'spürbarer' : ''].filter(Boolean);
+    if (hoer || sicht) bogen.push(`Ein derart ${adj.length ? adj.join(' und ') : 'deutlich wahrnehmbarer'} Anstoß bleibt der Person am Steuer nach allgemeiner Lebenserfahrung nicht verborgen.`);
+    const sp = pro.filter(e => e.b.sp).sort((a, b) => b.b.sp[0] - a.b.sp[0])[0];
+    if (sp) bogen.push(`Spätestens ${sp.b.sp[1](F)}, musste ${F.ihm} bewusst sein, dass es zu einem Unfall gekommen war.`);
+    else { const zg = pro.filter(e => e.b.np); if (zg.length) bogen.push(`${cap(joinList(zg.map(e => e.b.np)))} ${zg.length > 1 ? 'zeigen' : 'zeigt'}, dass ${dies(F)} den Anstoß wahrgenommen hat.`); }
+    const stark = !!sp || hoer || sicht || pro.some(e => e.b.np);
+    if (pro.some(e => e.b.k === 'zuegig') && stark) bogen.push('Das anschließende zügige Davonfahren fügt sich in dieses Bild ein.');
+    if (con.length) {
+      gruppen(con).forEach(gr => bogen.push(befund(gr, true)));
+      bogen.push(stark ? 'Angesichts der übrigen Umstände tritt dies jedoch zurück.' : `Ob ${F.nom} den Anstoß bemerkt hat, lässt sich deshalb nicht sicher beurteilen.`);
+    }
+    if (stark) bogen.push(sp ? `Aus polizeilicher Sicht ist daher davon auszugehen, dass ${F.nom} den Unfall bemerkt und sich in Kenntnis des Unfalls vom Unfallort entfernt hat, ohne die erforderlichen Feststellungen zu ermöglichen.` : `Aus polizeilicher Sicht ist daher davon auszugehen, dass ${F.nom} den Anstoß wahrgenommen hat.`);
+    else if (!con.length && pro.length) bogen.push(`Diese Umstände sprechen dafür, dass ${F.nom} den Anstoß bemerkt hat.`);
+    return B(out.join(' '), bogen.join(' '));
+  }
+
+  /* ---------- Vermutlicher Unfallhergang ---------- */
   function hergang(d) {
     const x = ctx(d), b = get(d, 'bewertung') || {};
     const ue = {
@@ -2091,142 +2445,126 @@
     if (mehr.length) obj += ' sowie ' + joinList(mehr);
     return `${cap(zeitPhrase(d))}${wo} beschädigte ${ver} ${akt} ${obj} und entfernte sich anschließend vom Unfallort, ohne die nach § 142 StGB erforderlichen Feststellungen zu ermöglichen.`.replace(/\s+/g, ' ');
   }
-  /* ---------- 4.3 Widersprüche ---------- */
+  /* ---------- Widersprüche (nur, wenn es welche gibt) ---------- */
   function widersprueche(d) {
     const b = get(d, 'bewertung') || {};
-    if (b.widersprueche === 'ja') return has(b.widerspruecheText) ? sent(b.widerspruecheText) : PH('Widersprüche');
-    if (b.widersprueche === 'nein') return 'Widersprüche zwischen den Aussagen und dem Spurenbild wurden nicht festgestellt.';
-    return PH('Widersprüche: ja/nein');
+    return b.widersprueche === 'ja' ? (has(b.widerspruecheText) ? sent(b.widerspruecheText) : PH('Widersprüche')) : '';
   }
 
-  /* ======================= 5 Maßnahmen ======================= */
-  function massnahmen(d) {
+  /* ======================= Maßnahmen/Sonstiges – ein Abschnitt, drei Absätze ======================= */
+  function massnahmenText(d) {
     const x = ctx(d), m = get(d, 'massnahmen') || {}, e = get(d, 'taeter.ermittlung') || {}, b = get(d, 'taeter.person') || {};
-    const s1 = [], s2 = [], s3 = [];
     const so = arr(m.sonstige);
-    // 5.1 Gefahrenabwehrende / strafprozessuale Maßnahmen
-    if (so.includes('verkehr')) s1.push('Die Unfallstelle wurde abgesichert; der Verkehr wurde vorübergehend geregelt.');
-    if (so.includes('eigentum')) s1.push('Maßnahmen zur Eigentumssicherung wurden getroffen.');
+    const A = [], U = [], D = [];
+    // Sofortmaßnahmen, Fahndung, Halter, Maßnahmen gegen die beschuldigte Person
+    if (so.includes('verkehr')) A.push('Die Unfallstelle wurde abgesichert und der Verkehr vorübergehend geregelt.');
+    if (so.includes('eigentum')) A.push('Zur Sicherung des Eigentums wurden die erforderlichen Maßnahmen getroffen.');
     if (x.hinweise) {
       if (e.fahndung === 'ja') {
-        const A = { nah: 'eine Nahbereichsfahndung', funk: 'eine Funkfahndung über die Leitstelle', sach: 'eine Sachfahndung' };
-        const a = arr(e.fahndungArt).map(k => A[k]).filter(Boolean);
-        s1.push(`Aufgrund der vorliegenden Hinweise ${a.length > 1 ? 'wurden' : 'wurde'} ${a.length ? joinList(a) : 'eine Fahndung'} eingeleitet.`);
-      } else if (e.fahndung === 'nein') s1.push('Fahndungsmaßnahmen wurden mangels ausreichender Hinweise nicht eingeleitet.');
-      if (e.halterabfrage === 'ja') {
-        const r = { treffer: 'Der Halter konnte ermittelt werden.', passt: 'Der Halter konnte ermittelt werden; das zugelassene Fahrzeug entspricht der Beschreibung.', passtnicht: 'Das zu dem Kennzeichen zugelassene Fahrzeug entspricht nicht der Beschreibung des Verursacherfahrzeugs.', kein: 'Eine Halterfeststellung war anhand des (unvollständigen) Kennzeichens nicht möglich.' }[e.halterErgebnis] || '';
-        s1.push(P('Zum Kennzeichen wurde eine Halterabfrage durchgeführt.', r));
+        const N = { nah: 'eine Nahbereichsfahndung', funk: 'eine Funkfahndung über die Leitstelle', sach: 'eine Sachfahndung' };
+        const a = arr(e.fahndungArt).map(k => N[k]).filter(Boolean);
+        A.push(`Aufgrund der Hinweise ${a.length > 1 ? 'wurden' : 'wurde'} ${a.length ? joinList(a) : 'eine Fahndung'} eingeleitet.`);
       }
-      const an = { ja: 'An der Halteranschrift wurden unverzüglich Ermittlungen durchgeführt.', spaeter: 'Ermittlungen an der Halteranschrift wurden veranlasst.', nein: 'Ermittlungen an der Halteranschrift waren nicht möglich bzw. entbehrlich.' }[e.anschrift];
-      if (an) s1.push(an + (e.anschrift === 'ja' && e.fzAngetroffen === 'nein' ? ' Das Verursacherfahrzeug wurde dort nicht angetroffen.' : ''));
-      if (e.fahrerErmittelt === 'nein') s1.push('Die Person, die das Fahrzeug zum Unfallzeitpunkt führte, konnte bislang nicht ermittelt werden.');
-      if (has(e.text)) s1.push(sent(e.text));
+      if (e.halterabfrage === 'ja') A.push({ treffer: 'Die Halterabfrage zum Kennzeichen führte zum Halter des Fahrzeugs.', passt: 'Die Halterabfrage zum Kennzeichen führte zum Halter; das zugelassene Fahrzeug entspricht der Beschreibung.', passtnicht: 'Nach der Halterabfrage entspricht das zum Kennzeichen zugelassene Fahrzeug nicht der Beschreibung des Verursacherfahrzeugs.', kein: 'Eine Halterfeststellung war anhand des (unvollständigen) Kennzeichens nicht möglich.' }[e.halterErgebnis] || 'Zum Kennzeichen wurde eine Halterabfrage durchgeführt.');
+      const an = { spaeter: 'Ermittlungen an der Halteranschrift wurden veranlasst; ihr Ergebnis wird nachgereicht.', nein: 'Ermittlungen an der Halteranschrift waren nicht möglich bzw. entbehrlich.' }[e.anschrift];
+      if (an) A.push(an);
+      if (e.fahrerErmittelt === 'nein' && e.anschrift !== 'ja') A.push('Die Person, die das Fahrzeug zum Unfallzeitpunkt führte, konnte bislang nicht ermittelt werden.');
+      if (has(e.text)) A.push(sent(e.text));
     }
+    if (x.ermittelt) {
+      if (b.alkohol === 'ja' && b.blutprobe === 'ja') A.push(`Bei ${x.b.dat} wurde${has(b.blutprobeZeit) ? ' um ' + fmtTime(b.blutprobeZeit) : ''} eine Blutprobe entnommen (§ 81a StPO)${has(b.blutprobeVon) ? '; die Anordnung erfolgte durch ' + str(b.blutprobeVon) : ''}.`);
+      if (b.fs === 'ja' && b.fsMassnahme === 'sichergestellt') A.push(`Der Führerschein ${x.b.gen} wurde nach freiwilliger Herausgabe sichergestellt${has(b.fsVon) ? ' (angeordnet durch ' + str(b.fsVon) + ')' : ''}. Er verbleibt beim Vorgang und wird mit diesem unverzüglich der Staatsanwaltschaft übersandt.`);
+      else if (b.fs === 'ja' && b.fsMassnahme === 'beschlagnahmt') A.push(`Der Führerschein ${x.b.gen} wurde beschlagnahmt${has(b.fsVon) ? ' (angeordnet durch ' + str(b.fsVon) + ')' : ''}. Er verbleibt beim Vorgang und wird mit diesem unverzüglich der Staatsanwaltschaft zur richterlichen Bestätigung vorgelegt.`);
+      if (b.alkohol === 'ja' && b.weiterfahrt === 'ja') A.push(`Die Weiterfahrt wurde ${x.b.dat} untersagt.`);
+      if (b.ausland === 'ja' && b.sicherheit === 'erhoben') A.push(`Da ${x.b.nom} keinen festen Wohnsitz im Inland hat, wurde eine Sicherheitsleistung${num(b.sicherheitBetrag) != null ? ' in Höhe von ' + euro(b.sicherheitBetrag) : ''} erhoben (§ 132 StPO).`);
+    }
+    // Umfeld: Kameras und Zeugensuche
     if (m.kamera === 'ja') {
-      const k = { keine: 'Eine Kameraüberwachung, die den Unfallort erfasst, ist nicht vorhanden.', vorhanden: 'Die Unfallörtlichkeit wird videoüberwacht; die Sicherung der Aufzeichnungen wurde veranlasst.', gesichert: 'Die Unfallörtlichkeit wird videoüberwacht; die Aufzeichnungen wurden gesichert.', angefragt: 'Die Unfallörtlichkeit wird möglicherweise videoüberwacht; eine Anfrage beim Betreiber läuft.' }[m.kameraErgebnis] || 'Die Unfallörtlichkeit wurde auf eine Kameraüberwachung geprüft.';
-      s1.push(k + (m.kameraErgebnis !== 'keine' && has(m.kameraText) ? ` Kamera / Ansprechpartner: ${slot(m.kameraText)}.` : ''));
-    } else if (m.kamera === 'nein') s1.push('Eine Prüfung auf Kameraüberwachung erfolgte nicht.');
+      const k = { keine: 'Eine Kameraüberwachung, die den Unfallort erfasst, ist nicht vorhanden.', vorhanden: 'Die Unfallörtlichkeit wird videoüberwacht; die Sicherung der Aufzeichnungen wurde veranlasst.', gesichert: 'Die Unfallörtlichkeit wird videoüberwacht; die Aufzeichnungen wurden gesichert und sind dem Vorgang beigefügt.', angefragt: 'Die Unfallörtlichkeit wird möglicherweise videoüberwacht; eine Anfrage beim Betreiber läuft.' }[m.kameraErgebnis] || 'Die Unfallörtlichkeit wurde auf eine Kameraüberwachung geprüft.';
+      U.push(k + (m.kameraErgebnis !== 'keine' && has(m.kameraText) ? ` Kamera / Ansprechpartner: ${slot(m.kameraText)}.` : ''));
+    }
     if (m.zeugensuche === 'ja') {
       const Z = { anwohner: 'Befragung der Anwohner', umfeld: 'Befragung im Umfeld', zettel: 'Hinterlassen eines Zeugenaufrufs', nachbarfz: 'Überprüfung benachbart abgestellter Fahrzeuge auf korrespondierende Schäden' };
       const z = arr(m.zeugensucheArt).map(k => Z[k]).filter(Boolean);
-      s1.push(`Es wurde aktiv nach weiteren Zeugen gesucht${z.length ? ' (' + joinList(z) + ')' : ''}${m.zeugensucheErgebnis === 'keine' ? '; die Suche verlief ergebnislos.' : m.zeugensucheErgebnis === 'hinweise' ? '; hierbei ergaben sich weitere Hinweise.' : '.'}`);
-    } else if (m.zeugensuche === 'nein') s1.push('Eine aktive Zeugensuche im Umfeld erfolgte nicht.');
-    if (m.asservate === 'ja') s1.push(`Folgende Asservate wurden zum Vorgang genommen: ${has(m.asservateText) ? slot(m.asservateText) + '.' : PH('Asservate')} Die Erfassung erfolgt nach den Erfassungsrichtlinien des Asservatenmanagementsystems (AMS).`);
-    if (x.ermittelt) {
-      if (b.alkohol === 'ja' && b.blutprobe === 'ja') s1.push(`Bei ${x.b.dat} wurde${has(b.blutprobeZeit) ? ' um ' + fmtTime(b.blutprobeZeit) : ''} eine Blutprobe entnommen (§ 81a StPO)${has(b.blutprobeVon) ? '; die Anordnung erfolgte durch ' + str(b.blutprobeVon) : ''}.`);
-      if (b.fs === 'ja' && b.fsMassnahme === 'sichergestellt') s1.push(`Der Führerschein ${x.b.gen} wurde nach freiwilliger Herausgabe sichergestellt${has(b.fsVon) ? ' (angeordnet durch ' + str(b.fsVon) + ')' : ''}. Er verbleibt beim Vorgang und wird mit diesem unverzüglich der Staatsanwaltschaft übersandt.`);
-      else if (b.fs === 'ja' && b.fsMassnahme === 'beschlagnahmt') s1.push(`Der Führerschein ${x.b.gen} wurde beschlagnahmt${has(b.fsVon) ? ' (angeordnet durch ' + str(b.fsVon) + ')' : ''}. Er verbleibt beim Vorgang und wird mit diesem unverzüglich der Staatsanwaltschaft zur richterlichen Bestätigung vorgelegt.`);
-      if (b.alkohol === 'ja' && b.weiterfahrt === 'ja') s1.push(`Die Weiterfahrt wurde ${x.b.dat} untersagt.`);
-      if (b.ausland === 'ja' && b.sicherheit === 'erhoben') s1.push(`Da ${x.b.nom} keinen festen Wohnsitz im Inland hat, wurde eine Sicherheitsleistung${num(b.sicherheitBetrag) != null ? ' in Höhe von ' + euro(b.sicherheitBetrag) : ''} erhoben (§ 132 StPO).`);
+      U.push(`${U.length ? 'Zudem wurde' : 'Es wurde'} aktiv nach weiteren Zeugen gesucht${z.length ? ' (' + joinList(z) + ')' : ''}${m.zeugensucheErgebnis === 'keine' ? '; die Suche verlief ergebnislos.' : m.zeugensucheErgebnis === 'hinweise' ? '; hierbei ergaben sich weitere Hinweise.' : '.'}`);
     }
-    if (m.anzeige === 'ja') s1.push('Eine Verkehrsunfallanzeige wegen des Verdachts des unerlaubten Entfernens vom Unfallort (§ 142 StGB) wurde gefertigt.');
-    else if (m.anzeige === 'nein') s1.push('Eine Verkehrsunfallanzeige wurde noch nicht gefertigt.');
-    // 5.2 Anforderungen / Benachrichtigungen
+    // Dokumentation, Unfallmitteilung, Benachrichtigungen
+    const um = { vorort: `${x.g.Dat} wurde vor Ort eine Durchschrift der Unfallmitteilung ausgehändigt.`, nachgesandt: `Die Unfallmitteilung wird ${x.g.dat} unverzüglich nachgesandt.`, digital: `${x.g.Dat} wurde die Unfallmitteilung in digitaler Form per E-Mail übersandt.`, keine: 'Eine Unfallmitteilung wurde bislang nicht ausgehändigt.' }[m.unfallmitteilung];
+    D.push(um || PH('Unfallmitteilung'));
+    const fb = get(d, 'gesch.fragebogen');
+    if (fb === 'ausgefuellt' || fb === 'ja') D.push('Der ausgefüllte Fragebogen zur Verkehrsunfallflucht liegt dem Vorgang bei.');
+    else if (fb === 'ausgehaendigt') D.push(`Den Fragebogen zur Verkehrsunfallflucht erhielt ${x.g.nom} zur Rücksendung.`);
+    if (m.lichtbilder === 'ja') {
+      const n = num(m.lichtbilderAnzahl);
+      const mp = { ja: ' und in einer Lichtbildmappe zusammengefasst, die dem Vorgang beigefügt ist', offen: '; eine Lichtbildmappe wird gefertigt und nachgereicht', nein: '' }[m.mappe] || '';
+      D.push(`Von der Unfallörtlichkeit und den Beschädigungen wurden ${n != null ? 'ca. ' + n + ' ' : ''}Lichtbilder gefertigt${mp}. Die Bilder sind unter dem Aktenzeichen auf dem Bilddatenserver gespeichert.`);
+    }
+    if (m.skizze === 'ja') D.push('Eine Skizze der Unfallörtlichkeit ist beigefügt.');
+    if (m.asservate === 'ja') D.push(`Zum Vorgang genommen wurden ${has(m.asservateText) ? slot(m.asservateText) : PH('Asservate')}; die Erfassung erfolgt nach den Erfassungsrichtlinien des Asservatenmanagementsystems (AMS).`);
+    x.zeugen.filter(z => z.z.medien === 'ja' && z.z.medienGesichert === 'ja').forEach(z => D.push(`Die Aufnahmen ${z.p.gen} (${z.nr}) sind dem Vorgang beigefügt.`));
     if (!x.erreicht) {
       const BN = { zettel: x.istFz ? `Am Fahrzeug wurde eine Nachricht für ${x.g.akk} hinterlassen.` : `Vor Ort wurde eine Nachricht für ${x.g.akk} hinterlassen.`, nachbar: `Nachbarn bzw. Anwohner wurden gebeten, ${x.g.akk} zu informieren.`, telefon: `Eine telefonische Benachrichtigung ${x.g.gen} wurde versucht.`, schriftlich: `${x.g.Dat} wird die Unfallmitteilung schriftlich übersandt.` };
       const bn = arr(get(d, 'gesch.benachrichtigung')).map(k => BN[k]).filter(Boolean);
-      s2.push(bn.length ? bn.join(' ') : `${x.g.FirstNom} konnte bislang nicht benachrichtigt werden.`);
+      D.push(bn.length ? bn.join(' ') : `${x.g.FirstNom} konnte bislang nicht benachrichtigt werden.`);
     }
     x.weitere.forEach(({ w, h, nr }) => {
       const r = hasObj(w.halter) ? h.Nom + ' (' + nr + ')' : (w.typ === 'sache' ? 'Der Eigentümer' : 'Der Halter') + ' (' + nr + ')';
       const t = { vorort: `${r} wurde vor Ort informiert.`, nachricht: `Für ${r.replace(/^D/, 'd').replace(/^der /, 'den ')} wurde eine Nachricht hinterlassen.` }[w.info];
-      if (t) s2.push(t);
+      if (t) D.push(t);
     });
-    if (so.includes('vk')) s2.push('Das Verkehrskommissariat wurde informiert.');
-    if (so.includes('sta')) s2.push('Die Staatsanwaltschaft wurde informiert.');
-    // 5.3 Weitere Veranlassungen
-    if (so.includes('sbl')) s3.push('Der Straßenbaulastträger wurde über die Beschädigung informiert.');
-    if (so.includes('svb')) s3.push('Die Straßenverkehrsbehörde wurde informiert.');
-    if (so.includes('anschluss')) s3.push('Anschlussermittlungen wurden veranlasst.');
-    if (has(m.weiteres)) s3.push(sent(m.weiteres));
-    return { s1: s1.join(' ') || 'Keine.', s2: s2.join(' ') || 'Keine.', s3: s3.join(' ') || 'Keine.' };
-  }
-
-  /* ======================= 6 Sonstiges ======================= */
-  function verweise(d) {
-    const x = ctx(d), m = get(d, 'massnahmen') || {}, e = get(d, 'taeter.ermittlung') || {};
-    const out = [];
-    const um = { vorort: `${x.g.Dat} wurde vor Ort eine Durchschrift der Unfallmitteilung ausgehändigt.`, nachgesandt: `Die Unfallmitteilung wird ${x.g.dat} unverzüglich nachgesandt.`, digital: `${x.g.Dat} wurde die Unfallmitteilung in digitaler Form per E-Mail übersandt.`, keine: 'Eine Unfallmitteilung wurde bislang nicht ausgehändigt.' }[m.unfallmitteilung];
-    out.push(um || PH('Unfallmitteilung'));
-    if (m.lichtbilder === 'ja') {
-      const n = num(m.lichtbilderAnzahl);
-      const mp = { ja: ' und in einer Lichtbildmappe zusammengefasst, die dem Vorgang beigefügt ist', offen: '; eine Lichtbildmappe wird gefertigt und nachgereicht', nein: '' }[m.mappe] || '';
-      out.push(`Es wurden ${n != null ? 'ca. ' + n + ' ' : ''}Lichtbilder von der Unfallörtlichkeit und den Beschädigungen gefertigt${mp}. Die Bilder sind unter dem Aktenzeichen auf dem Bilddatenserver gespeichert.`);
-    } else if (m.lichtbilder === 'nein') out.push('Lichtbilder wurden nicht gefertigt.');
-    if (m.skizze === 'ja') out.push('Eine Skizze der Unfallörtlichkeit ist dem Vorgang beigefügt.');
-    const fb = get(d, 'gesch.fragebogen');
-    if (fb === 'ausgefuellt' || fb === 'ja') out.push('Der ausgefüllte Fragebogen zur Verkehrsunfallflucht liegt dem Vorgang bei.');
-    else if (fb === 'ausgehaendigt') out.push(`Der Fragebogen zur Verkehrsunfallflucht wurde ${x.g.dat} ausgehändigt; die Rücksendung steht aus.`);
-    if (m.kameraErgebnis === 'gesichert') out.push('Die gesicherten Videoaufzeichnungen sind dem Vorgang beigefügt.');
-    x.zeugen.filter(z => z.z.medien === 'ja' && z.z.medienGesichert === 'ja').forEach(z => out.push(`Die Aufnahmen ${z.p.gen} (${z.nr}) sind dem Vorgang beigefügt.`));
-    if (x.hinweise && e.anschrift === 'spaeter') out.push('Das Ergebnis der Ermittlungen an der Halteranschrift wird mit gesondertem Bericht nachgereicht.');
-    if (get(d, 'bewertung.manipulation') === 'vermutung') out.push('Zum Verdacht eines vorgetäuschten bzw. manipulierten Unfalls wurde ein gesonderter Vermerk gefertigt.');
-    return out.join(' ');
-  }
-  function kraefteText(d) {
-    const e = get(d, 'einsatz') || {};
-    const crew = crewText(get(d, 'einsatz.kraefte'));
-    return `${crew || PH('Kräfte')}${has(e.rufname) ? ', Rufname ' + str(e.rufname) : ''}.`;
-  }
-  function endeText(d) {
-    const t = get(d, 'massnahmen.einsatzende');
-    return has(t) ? `Ende der Maßnahmen am Unfallort: ${fmtTime(t)}.` : `Ende der Maßnahmen am Unfallort: ${PH('Uhrzeit')}.`;
+    const info = [so.includes('vk') ? 'das Verkehrskommissariat' : '', so.includes('sta') ? 'die Staatsanwaltschaft' : '', so.includes('sbl') ? 'der Straßenbaulastträger' : '', so.includes('svb') ? 'die Straßenverkehrsbehörde' : ''].filter(Boolean);
+    if (info.length) D.push(`Informiert ${info.length > 1 ? 'wurden' : 'wurde'} ${joinList(info)}.`);
+    if (so.includes('anschluss')) D.push('Anschlussermittlungen wurden veranlasst.');
+    if (get(d, 'bewertung.manipulation') === 'vermutung') D.push('Zum Verdacht eines vorgetäuschten bzw. manipulierten Unfalls wurde ein gesonderter Vermerk gefertigt.');
+    if (has(m.weiteres)) D.push(sent(m.weiteres));
+    return B(A.join(' '), U.join(' '), D.join(' '));
   }
 
   /* ======================= Gesamtbericht ======================= */
-  /** Abschnitte: [Nummer, Überschrift, Text, Schritt zum Bearbeiten] – Überschriften ohne Text sind Gliederungsebenen. */
+  /** Ältere Abschnittsnummern der Schritte (gen) → Kennung des Abschnitts – Nummern zählen jetzt je nach Inhalt. */
+  const GEN = { '1.1': 'einsatz', '1.2': 'einsatz', '1.3': 'eintreff', '2.1': 'ort', '2.2': 'spurenFb', '2.3': 'fz', '2.4': 'ub', '2.5': 'fz', '3.1': 'ub', '3.2': 'zeugen', '3.3': 'dritte', '4.1': 'deutung', '4.2': 'hergang', '4.3': 'wider', '5.1': 'mass', '5.2': 'mass', '5.3': 'mass', '6.1': 'mass', '6.2': 'einsatz', '6.3': 'mass' };
+  /**
+   * Abschnitte: [Nummer, Überschrift, Text, Schritt zum Bearbeiten, Kennung] – Überschriften ohne Text sind Gliederungsebenen.
+   * Was leer bleibt (keine Zeugen, keine Angaben Dritter, keine Widersprüche, UB 01 unbekannt), entfällt samt Überschrift;
+   * die Nummern zählen fortlaufend weiter.
+   */
   function text(d) {
-    const x = ctx(d), M = massnahmen(d);
+    const x = ctx(d);
     // „Bearbeiten“ führt zur Folie der gerade genutzten Maske: [ausführlich, vor Ort]
     const v = istVo(d), f = (voll, vorOrt) => (v ? vorOrt : voll);
-    return [
-      ['1', 'Allgemeines'],
-      ['1.1', 'Einsatzübernahme', allg1(d), f('einsatz', 'vo_einsatz')],
-      ['1.2', 'Erkenntnislage', allg2(d), f('einsatz', 'vo_meldung')],
-      ['1.3', 'Eintreffsituation', allg3(d), f('eintreff', 'vo_eintreff')],
-      ['2', 'Objektiver Befund'],
-      ['2.1', 'Ergänzende Angaben zum Unfallort', ort(d), f('ort', 'vo_adresse')],
-      ['2.2', 'Spuren auf der Fahrbahn', spurenFahrbahn(d), f('spurenort', 'vo_bodenspuren')],
-      ['2.3', 'Spuren in/an den Fahrzeugen', fahrzeuge(d), x.istFz ? f('teile02', 'vo_teile') : x.angetroffen ? 'teile01' : 'taeterfz'],
-      ['2.4', 'Spuren an Personen', personenSpuren(d), x.ermittelt ? 'besch2' : f('lage', 'vo_hinweise')],
-      ['2.5', 'Spuren an sonstigen Gegenständen', sonstGegenst(d), x.istFz ? f('spurenort', 'vo_sonstspuren') : 'sache02'],
-      ['3', 'Subjektiver Befund'],
-      ['3.1', 'Unfallschilderung der Beteiligten', beteiligte(d), x.erreicht ? f('geschangaben', 'vo_schilderung') : f('gesch', 'vo_person')],
-      ['3.2', 'Unfallschilderung der Zeugen', zeugenText(d), f('zeugen', 'vo_zeugen')],
-      ['3.3', 'Sonstige Angaben Dritter', dritteText(d), f('umfeld', 'vo_dritte')],
-      ['4', 'Zusammenfassung und eigene Schlussfolgerungen'],
-      ['4.1', 'Deutung und Zuordnung der Spuren/Aussagen', deutung(d), f('bewertung', 'vo_spurenbild')],
-      ['4.2', 'Vermutlicher Unfallhergang', hergang(d), f('bewertung', 'vo_hergang')],
-      ['4.3', 'Widersprüche', widersprueche(d), f('bewertung', 'vo_wider')],
-      ['5', 'Maßnahmen'],
-      ['5.1', 'Gefahrenabwehrende/strafprozessuale Maßnahmen', M.s1, x.hinweise ? 'ermittlung' : f('umfeld', 'vo_kamera')],
-      ['5.2', 'Anforderungen/Benachrichtigungen', M.s2, f('massnahmen2', 'vo_sonst')],
-      ['5.3', 'Weitere Veranlassungen', M.s3, f('massnahmen2', 'vo_sonst')],
-      ['6', 'Sonstiges'],
-      ['6.1', 'Verweis auf gesonderte Berichte', verweise(d), f('massnahmen1', 'vo_mitteilung')],
-      ['6.2', 'Eingesetzte Kräfte', kraefteText(d), f('kraefte', 'vo_team')],
-      ['6.3', 'Einsatzende', endeText(d), f('massnahmen2', 'vo_ende')]
+    const bemEdit = x.zeugen.some(z => z.z.art !== 'nachher') ? f('zeugen', 'vo_zeugen_bem') : geschSah(d, x) ? f('geschangaben', 'vo_gesch_bem') : x.hinweise ? f('taeterperson', 'vo_verhalten') : f('bewertung', 'vo_spurenbild');
+    const S = [
+      ['allg', 'Allgemeines', [
+        ['einsatz', 'Einsatzübernahme', allg1(d), f('einsatz', 'vo_einsatz')],
+        ['eintreff', 'Eintreffsituation', eintreffText(d), f('eintreff', 'vo_eintreff')]]],
+      ['obj', 'Objektiver Befund', [
+        ['ort', 'Ergänzende Angaben zum Unfallort', ort(d), f('ort', 'vo_adresse')],
+        ['spurenFb', 'Spuren auf der Fahrbahn', spurenFahrbahn(d), f('spurenort', 'vo_bodenspuren')],
+        ['fz', fzTitel(x), fahrzeuge(d), x.istFz ? f('teile02', 'vo_teile') : 'sache02']]],
+      ['subj', 'Subjektiver Befund', [
+        ['ub', 'Unfallschilderung der Beteiligten', beteiligte(d), x.erreicht ? f('geschangaben', 'vo_schilderung') : f('gesch', 'vo_person')],
+        ['zeugen', 'Unfallschilderung der Zeugen', zeugenText(d), f('zeugen', 'vo_zeugen_aussage')],
+        ['dritte', 'Sonstige Angaben Dritter', dritteText(d), f('umfeld', 'vo_dritte')]]],
+      ['halter', 'Ermittlungen an der Halteranschrift', halterText(d, k => `§§${k}§§`), 'halter'],
+      ['zus', 'Zusammenfassung und eigene Schlussfolgerungen', [
+        ['deutung', 'Deutung und Zuordnung der Spuren/Aussagen', deutung(d), f('bewertung', 'vo_spurenbild')],
+        ['bemerken', 'Wahrnehmbarkeit des Unfalls', bemerkenText(d), bemEdit],
+        ['hergang', 'Vermutlicher Unfallhergang', hergang(d), f('bewertung', 'vo_hergang')],
+        ['wider', 'Widersprüche', widersprueche(d), f('bewertung', 'vo_wider')]]],
+      ['mass', 'Maßnahmen/Sonstiges', massnahmenText(d), f('massnahmen1', 'vo_mitteilung')]
     ];
+    const out = []; let n = 0;
+    for (const [key, t, body, edit] of S) {
+      if (Array.isArray(body)) {
+        const subs = body.filter(s => has(s[2]));
+        if (!subs.length) continue;
+        n++; out.push([String(n), t, null, '', key]);
+        subs.forEach((s, i) => out.push([`${n}.${i + 1}`, s[1], s[2], s[3], s[0]]));
+      } else if (has(body)) { n++; out.push([String(n), t, body, edit, key]); }
+    }
+    // Verweise auf andere Abschnitte („siehe 2.3“) erst jetzt, wo die Nummern feststehen
+    const nr = k => { const s = out.find(o => o[4] === k); return s ? s[0] : ''; };
+    return out.map(o => (o[2] ? [o[0], o[1], o[2].replace(/§§(\w+)§§/g, (m0, k) => nr(k) || PH('Abschnitt')).replace(/ \(siehe \[Abschnitt\]\)/g, ''), o[3], o[4]] : o));
   }
   /** Reiner Text (zum Kopieren) aus den Abschnitten. */
   function plain(d) {
@@ -2238,9 +2576,9 @@
     const st = root.WVUF_STEPS.find(s => s.id === stepId);
     if (!st) return '';
     const g = typeof st.gen === 'function' ? st.gen(d) : st.gen;
-    const ids = Array.isArray(g) ? g : [g];
-    if (ids.includes('kurz')) return kurz(d);
-    return text(d).filter(s => s[2] != null && ids.includes(s[0])).map(s => `${s[0]} ${s[1]}\n${s[2]}`).join('\n\n');
+    const keys = [...new Set((Array.isArray(g) ? g : [g]).map(k => GEN[k] || k))];
+    if (keys.includes('kurz')) return kurz(d);
+    return text(d).filter(s => s[2] != null && keys.includes(s[4])).map(s => `${s[0]} ${s[1]}\n${s[2]}`).join('\n\n');
   }
 
   /* ---------- Personalien (gesondert, nicht im Berichtstext) ---------- */
@@ -2323,11 +2661,13 @@
       if (has(get(d, 'taeter.fz.kz')) && er.halterabfrage !== 'ja' && !x.ermittelt) o.push('Halterabfrage zum Kennzeichen durchführen.');
       if (er.halterErgebnis === 'passtnicht') o.push('Kennzeichen und Beschreibung abgleichen – das zugelassene Fahrzeug passt nicht (Ablesefehler? Kennzeichenmissbrauch?).');
       if (er.anschrift === 'spaeter' || (['treffer', 'passt'].includes(er.halterErgebnis) && !has(er.anschrift))) o.push('Unverzüglich Ermittlungen an der Halteranschrift: Fahrzeug in Augenschein nehmen, Schäden vergleichen, Fahrzeugführer ermitteln (DA 3.1).');
+      if (er.anschrift === 'ja' && er.durch === 'zuarbeit') o.push('Zuarbeit der anderen Besatzung zu den Ermittlungen an der Halteranschrift zum Vorgang nehmen.');
     }
     if (m.kameraErgebnis === 'vorhanden' || m.kameraErgebnis === 'angefragt') o.push('Videoaufzeichnungen sichern – Speicherfristen beachten.');
     if (m.kamera !== 'ja') o.push('Unfallörtlichkeit auf Kameraüberwachung prüfen (Firmen, Tankstellen, Haltestellen, Dashcams).');
     x.zeugen.forEach(({ z, p, nr }) => {
       if (z.erreichbar === 'telefon' || z.erreichbar === 'spaeter') o.push(`${p.g === 'w' ? 'Zeugin' : 'Zeuge'} ${nr} nachträglich kontaktieren und Aussage aufnehmen.`);
+      if (x.hinweise && (z.art === 'sicht' || z.art === 'knall') && !arr(z.bem).length) o.push(`${p.g === 'w' ? 'Zeugin' : 'Zeuge'} ${nr} gezielt befragen, woran die Person am Steuer den Unfall bemerken musste (Geräusch, Erschütterung, Anhalten, Aussteigen, Umsehen).`);
       if (z.medien === 'ja' && z.medienGesichert !== 'ja') o.push(`Fotos bzw. Videos ${p.g === 'w' ? 'der Zeugin' : 'des Zeugen'} ${nr} übernehmen und unter dem Aktenzeichen sichern.`);
     });
     if (m.zeugensuche !== 'ja') o.push('Aktiv nach Zeugen suchen (Anwohner, Umfeld, Nachbarfahrzeuge mit korrespondierenden Schäden).');
@@ -2363,7 +2703,6 @@
     if (m.lichtbilder !== 'ja') o.push('Lichtbilder fertigen (Übersicht, Detail mit Maßstab) – bei Verkehrsunfallflucht Pflicht (DA 1.4/1.5).');
     if (m.lichtbilder === 'ja' && m.mappe !== 'ja' && m.mappe !== 'nein') o.push('Lichtbildmappe fertigen: PDF unter ViVA-Az. im Ordner „Bildmappen“, Farbausdruck zwei Bilder je Seite zum Vorgang, unterschreiben (DA 1.5).');
     if (m.asservate === 'ja') o.push('Asservate im AMS erfassen; Verbleib dokumentieren.');
-    if (m.anzeige !== 'ja') o.push('Verkehrsunfallanzeige (§ 142 StGB) fertigen.');
     if (get(d, 'bewertung.manipulation') === 'vermutung') o.push('Gesonderten Vermerk zum Manipulationsverdacht an die Sachbearbeitung fertigen (DA 3.6).');
     if (x.hinweise && !arr(m.sonstige).includes('anschluss') && !x.ermittelt) o.push('Anschlussermittlungen im VU-Text ausdrücklich vermerken.');
     return o;
@@ -2450,6 +2789,48 @@
     return voWechsel(d);
   }
 
+  /* ---------- Im Vorgang: Beschreibungen aus den Zusatzbausteinen übernehmen ---------- */
+  /** Einleitung vor der Aussage einer Zeugin (Index in der Liste) – steht in der Maske grau vor dem Eingabefeld. */
+  function zeugeIntro(d, i) {
+    const x = ctx(d), raw = arr(get(d, 'zeugen'))[i], z = x.zeugen.find(e => e.z === raw);
+    return z ? einleitung(d, z.z, z.p.er) : 'Die Person machte sinngemäß folgende Angaben:';
+  }
+  /**
+   * Übernimmt aus dem Vorgang (liefert true, wenn sich etwas geändert hat): den Stand aller Personen- und
+   * Fahrzeugbeschreibungen (data.pbd / data.fzd, flach – der Tresor speichert nur wenige Ebenen tief) und löst Verweise
+   * bei Zeugen und Geschädigten auf Beschreibungen, die es nicht mehr gibt.
+   */
+  function nimmt(data, kx) {
+    if (!data || typeof data !== 'object' || !kx || !kx.vorgang) return false;
+    let ch = false;
+    for (const [feld, stand, kind] of [['pb', 'pbd', 'beschreibungen'], ['fz', 'fzd', 'fahrzeuge']]) {
+      const by = new Map(arr(kx[kind]).filter(b => b && has(b.id)).map(b => [b.id, b.d]));
+      const neu = by.size ? JSON.parse(JSON.stringify(Object.fromEntries(by))) : undefined;
+      if (!gleich(neu, data[stand])) { if (neu) data[stand] = neu; else delete data[stand]; ch = true; }
+      for (const h of [...arr(data.zeugen), data.gesch]) {
+        if (!h || typeof h !== 'object' || h[feld] == null) continue;
+        const L = arr(h[feld]).filter(id => typeof id === 'string' && by.has(id));
+        if (!gleich(L, h[feld])) { if (L.length) h[feld] = L; else delete h[feld]; ch = true; }
+      }
+    }
+    return ch;
+  }
+  /** Was die Unfallflucht dem Vorgang gibt: Art (Verkehr), Personen (als Namensvorschlag), wer welche Beschreibung übernommen hat. */
+  const vg = {
+    art: () => 'verkehr',
+    personen: d => {
+      const g = get(d, 'gesch') || {};
+      return [{ pid: 'g', rolle: 'gs', g: g.geschlecht, nachname: g.nachname, vorname: g.vorname }, ...arr(get(d, 'zeugen')).map((z, i) => ({ pid: 'z' + i, rolle: 'zeuge', g: z && z.p && z.p.geschlecht, nachname: z && z.p && z.p.nachname, vorname: z && z.p && z.p.vorname }))].filter(p => has(p.nachname));
+    },
+    nutzung: d => {
+      const x = ctx(d), wer = new Map(), set = (id, w) => { if (typeof id === 'string' && !wer.has(id)) wer.set(id, w); };
+      x.zeugen.forEach(({ z, p, nr }) => [...arr(z.pb), ...arr(z.fz)].forEach(id => set(id, `${cap(p.nom)} (${nr})`)));
+      [...arr(get(d, 'gesch.pb')), ...arr(get(d, 'gesch.fz'))].forEach(id => set(id, cap(x.g.firstNom)));
+      [...Object.keys(get(d, 'pbd') || {}), ...Object.keys(get(d, 'fzd') || {})].forEach(id => set(id, 'Unfallflucht · Hinweise auf den Verursacher'));
+      return [...wer].map(([id, w]) => ({ id, wer: w }));
+    }
+  };
+
   root.WVUF = Object.freeze({
     id: 'vuf', name: 'Verkehrsunfallflucht ohne Personenschaden', short: 'VUF Sachschaden', kurz: 'VUF',
     intro: 'Vor Ort Frage für Frage oder ausführliche Maske, nur passende Fragen · Befundbericht nach Anlage 6, Kurzsachverhalt, Fahndungstext, offene Punkte',
@@ -2458,6 +2839,7 @@
     hergangVorschlag: d => autoHergang(ctx(d), get(d, 'bewertung') || {}),
     /** Schilderung der geschädigten Person (Teil von 3.1) – steht im Vor-Ort-Modus direkt auf der Folie. */
     schilderung: d => ub02Angaben(d, ctx(d)),
-    voStart, voWechsel, modus: d => root.WVUF_VO.modus(d)
+    voStart, voWechsel, modus: d => root.WVUF_VO.modus(d),
+    zeugeIntro, bemerkenText, vg, kontext: { nimmt }
   });
 })(typeof window !== 'undefined' ? window : globalThis);

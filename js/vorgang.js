@@ -63,6 +63,10 @@
    *                         → vorn, gleich nach der Personenbeschreibung (pos 0.5); sonst wie diese
    *   Maßnahmen             –                      Art, Personen (als Vorschlag für „wer hat Videoaufzeichnungen“)
    *                         → ganz hinten (pos 9): fragt am Ende, was im Untermenü gewählt wurde
+   *
+   * Die Verkehrsunfallflucht (einzeln: steht nicht unter „Weiteren Abschnitt hinzufügen“) wird erst zum Vorgang, wenn bei ihr
+   * eine Personen- oder Fahrzeugbeschreibung aufgenommen wird. Sie gibt die Art (Verkehr) und wer welche Beschreibung
+   * übernommen hat (Zeugen, Geschädigte oder die Hinweise auf den Verursacher) und nimmt die Beschreibungen selbst.
    */
   const MATRIX = {
     pb: { pos: 0, gibt: ['beschreibungen'], nimmt: ['art', 'leute', 'nutzung', 'fahrzeuge'], vorschlag: ['leute', 'fahrzeuge'], zusatz: true },
@@ -77,7 +81,8 @@
     blutprobe: { pos: 6, gibt: [], nimmt: ['kraefte', 'datum', 'leute'] },
     psychkg: { pos: 7, gibt: [], nimmt: ['kraefte', 'datum', 'leute', 'ort'], vorschlag: ['ort'] },
     gewahrsam: { pos: 8, gibt: [], nimmt: ['kraefte', 'datum', 'leute', 'ort', 'plaetze'], vorschlag: ['ort', 'plaetze'], kopf: d => !!(d && d.gw && d.gw.art) }, // Überschrift erst, wenn die Gewahrsamsart steht
-    massnahmen: { pos: 9, gibt: [], nimmt: ['art', 'leute'], vorschlag: ['leute'], nr: true, zusatz: true }
+    massnahmen: { pos: 9, gibt: [], nimmt: ['art', 'leute'], vorschlag: ['leute'], nr: true, zusatz: true },
+    vuf: { pos: 3.5, gibt: ['art', 'nutzung'], nimmt: ['beschreibungen', 'fahrzeuge'], einzeln: true }
   };
   const TYPEN = Object.keys(MATRIX).sort((a, b) => MATRIX[a].pos - MATRIX[b].pos);
   const STANDARD = ['anzeige', 'eintreffen', 'sch'];
@@ -119,14 +124,14 @@
        Gefahrenprognose der Häuslichen Gewalt: [{ k: Namensschlüssel, alk, drog, aat: '0,52', stoffe: ['thc', …] }] */
     einfluss: { l: '', alle: 'liste', lesen: data => arr(data && data.personen).filter(p => p && has(p.nachname) && arr(p.ein).some(k => k === 'alk' || k === 'drog')).map(p => ({ k: nKey(p), alk: arr(p.ein).includes('alk'), drog: arr(p.ein).includes('drog'), aat: p.aat && p.aat.st === 'ok' && has(p.aat.wert) ? str(p.aat.wert) : '', stoffe: p.dt && p.dt.st === 'ok' && p.dt.erg === 'pos' ? arr(p.dt.stoffe) : [] })), leer: v => !v.length },
     antworten: { l: '', alle: 'liste', lesen: (data, t) => (t && t.m.vg && typeof t.m.vg.antworten === 'function' ? t.m.vg.antworten(data) : arr(data && data.personen).filter(p => p && has(p.nachname)).map(p => ({ k: nKey(p), verl: ['nein', 'schmerz', 'ja'].includes(p.verl), sa: !!p.sa }))).filter(a => a && (a.verl || a.sa)), leer: v => !v.length },
-    art: { l: '', lesen: data => (data && data.art) || '', leer: v => !v }, // kommt mit den Personen, steht nicht eigens im Hinweis
+    art: { l: '', lesen: (data, t) => (t && t.m.vg && typeof t.m.vg.art === 'function' ? t.m.vg.art(data) : (data && data.art) || ''), leer: v => !v }, // kommt mit den Personen, steht nicht eigens im Hinweis
     // Personenbeschreibungen (Zusatzbaustein): in den Schilderungen bei der Person übernehmbar, die sie abgegeben hat
     beschreibungen: { l: 'Personenbeschreibungen', lesen: data => arr(data && data.pb).filter(b => b && typeof b === 'object' && has(b.id)).map(b => ({ id: b.id, von: str(b.von), d: JSON.parse(JSON.stringify(b)) })), leer: v => !v.length },
     // Fahrzeugbeschreibungen (Zusatzbaustein): wie die Personenbeschreibungen in den Schilderungen übernehmbar
     fahrzeuge: { l: 'Fahrzeugbeschreibungen', lesen: data => arr(data && data.fz).filter(f => f && typeof f === 'object' && has(f.id)).map(f => ({ id: f.id, von: str(f.von), d: JSON.parse(JSON.stringify(f)) })), leer: v => !v.length },
     // Wer welche Personen- oder Fahrzeugbeschreibung übernommen hat – dort steht sie dann, vorn im Gesamtsachverhalt nicht noch einmal
     // (wer keine Angaben macht, hat auch nichts beschrieben – bei ihr oder ihm steht die Beschreibung nicht im Text)
-    nutzung: { l: '', lesen: data => { const C = root.WSchild && root.WSchild.core; return arr(data && data.personen).flatMap((p, i) => (p && p.keine ? [] : [...arr(p && p.pb), ...arr(p && p.fz)]).filter(id => typeof id === 'string' && id).map(id => ({ id, wer: C ? C.werVon(data, i) : str(p.nachname) }))); }, leer: () => false },
+    nutzung: { l: '', lesen: (data, t) => { if (t && t.m.vg && typeof t.m.vg.nutzung === 'function') return t.m.vg.nutzung(data); const C = root.WSchild && root.WSchild.core; return arr(data && data.personen).flatMap((p, i) => (p && p.keine ? [] : [...arr(p && p.pb), ...arr(p && p.fz)]).filter(id => typeof id === 'string' && id).map(id => ({ id, wer: C ? C.werVon(data, i) : str(p.nachname) }))); }, leer: () => false },
     // Namen der Personen, die ein Abschnitt selbst führt (nicht übernommen hat) – nur damit Namen und Kürzel überall gleich ausfallen
     namen: { l: '', lesen: data => arr(data && data.personen).filter(p => p && !p.ref && has(p.nachname)).map(p => ({ vorname: str(p.vorname), nachname: str(p.nachname) })), leer: v => !v.length }
   };
@@ -435,6 +440,9 @@
     const T = teile(data), ea = T.find(t => t.doc.type === 'anzeige');
     const anlass = ea ? str(get(ea.doc.data, 'einsatz.anlass')) : '';
     if (anlass) return ['Vorgang', anlass.length > 48 ? anlass.slice(0, 47).replace(/\s+\S*$/, '') + ' …' : anlass, has(get(ea.doc.data, 'einsatz.datum')) ? fmtDate(get(ea.doc.data, 'einsatz.datum')) : ''].filter(Boolean).join(' · ');
+    // Unfallflucht mit Beschreibungen: wie die Unfallflucht selbst („VUF · Bahnhofstraße 9 · Rheda-Wiedenbrück · 29.11.2026“)
+    const vu = T.find(t => t.doc.type === 'vuf');
+    if (vu) { let s = ''; try { s = vu.m.title(vu.doc.data) || ''; } catch (e) { s = ''; } if (s) return s; }
     const mit = T.find(t => arr(t.doc.data.personen).some(p => p && has(p.nachname)));
     if (mit) { let s = ''; try { s = mit.m.title(mit.doc.data) || ''; } catch (e) { s = ''; } const n = s.split(' – ')[1]; if (n) return `Vorgang – ${n}`; }
     return 'Vorgang';
@@ -476,7 +484,7 @@
       return `<li class="sd-item"><div class="sd-row"><button type="button" class="sd-card" data-open="${esc(t.id)}"><span class="sd-n mono">${i + 1}</span><span class="sd-main"><b>${esc(t.m.name).replace('/', '/<wbr>')}</b><small>${esc(sub || 'noch leer')}</small></span><span class="pill ${luecken ? 'pill-accent-soft' : fertig ? 'pill-lime' : 'pill-quiet'}">${esc(stand(t))}</span></button>${ordnen}</div>${von.length ? `<p class="w-hint vg-ctx">↳ übernimmt ${esc(joinUnd(von))}</p>` : ''}</li>`;
     }).join('');
     const da = new Set(T.map(t => t.doc.type));
-    const frei = TYPEN.filter(k => mod(k) && !da.has(k) && !MATRIX[k].zusatz); // Zusatzbausteine wählt man im Untermenü
+    const frei = TYPEN.filter(k => mod(k) && !da.has(k) && !MATRIX[k].zusatz && !MATRIX[k].einzeln); // Zusatzbausteine wählt man im Untermenü
     // „Üblicher Anfang“ steht bereit, solange noch kein gewöhnlicher Abschnitt da ist – auch wenn vor Ort schon ein Zusatzbaustein
     // (Personen- oder Fahrzeugbeschreibung) aufgenommen wurde: Der reiht sich davor bzw. dahinter ein
     const std = STANDARD.filter(k => frei.includes(k));
@@ -660,7 +668,7 @@
     preview: () => '', kurzText: () => '', fahndung: () => '', offen: () => [], personalien: () => '',
     screen: { open, render, click, input, keydown, submit, key: d => `${V.s}:${d ? teile(d.data).length : 0}`, show: s2 => { V.s = s2 === 'text' || s2 === 'zus' ? s2 : 'ov'; } },
     bind,
-    core: { MATRIX, KONTEXT, TYPEN, teile, containerOf, partIds, kontext, kraefte, kraefteAnwenden, sync, plan, bausteinText, bausteinName, gesamt, teilText, auto, stand, leute, sicht, personSetzen, personLoesen, zusatzModule }
+    core: { MATRIX, KONTEXT, TYPEN, teile, containerOf, partIds, kontext, kraefte, kraefteAnwenden, sync, plan, bausteinText, bausteinName, gesamt, teilText, auto, stand, leute, sicht, personSetzen, personLoesen, zusatzModule, addTeil }
   });
 
   /**

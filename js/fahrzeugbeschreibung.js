@@ -424,6 +424,11 @@
     const L = F_(d && d.data);
     V.id = d.id; V.f = 'hub'; V.direkt = false; V.nachtrag = false; V.zurueck = ''; V.focus = '';
     V.neu = !L.length; // leer geöffnet: gleich mit der ersten Beschreibung beginnen
+    // Aus einem anderen Abschnitt heraus angelegt (z. B. bei einer Zeugin der Unfallflucht, data.auf = Kennung): gleich diese
+    // Beschreibung öffnen, beim ersten Punkt, zu dem noch nichts eingetragen ist
+    const auf = d && d.data && typeof d.data.auf === 'string' ? d.data.auf : '', ai = auf ? L.findIndex(x => x && x.id === auf) : -1;
+    if (auf) delete d.data.auf;
+    if (ai >= 0) { V.s = 'b'; V.i = ai; V.f = erstesOffene(L[ai]); V.neu = false; return; }
     if (d.status === 'fertig' && L.length) { V.s = 'done'; V.i = -1; }
     else if (L.length === 1) { V.s = 'b'; V.i = 0; }
     else { V.s = 'liste'; V.i = -1; }
