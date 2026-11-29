@@ -659,7 +659,7 @@
       else t.push(`Gleichgelagerte Sachverhalte zu Lasten ${G.gen} sind bislang weder aus den polizeilichen Auskunftssystemen noch aus ${poss(G, 'en')} eigenen Angaben bekannt.`);
     }
     if (f.has('frueherWv')) t.push(`Gegen ${B.akk} wurde bereits früher ein Rückkehrverbot ausgesprochen.`);
-    if (f.has('verstoss')) t.push(`${f.has('frueherWv') ? B.Er : B.Nom} hat bereits früher gegen ein Rückkehrverbot oder eine gerichtliche Schutzanordnung verstoßen.`);
+    if (f.has('verstoss')) t.push(f.has('frueherWv') ? `Zudem hat ${B.er} schon gegen ein Rückkehrverbot oder eine gerichtliche Schutzanordnung verstoßen.` : `${B.Nom} hat bereits früher gegen ein Rückkehrverbot oder eine gerichtliche Schutzanordnung verstoßen.`);
     if (f.has('schutzanordnung')) t.push(`Zugunsten ${G.gen} besteht bereits eine gerichtliche Schutzanordnung nach dem Gewaltschutzgesetz, die ${B.akk} nicht von der erneuten Tat abhielt.`);
     if (has(p.vText)) t.push(frei(ohnePunkt(p.vText) + '.'));
     return fluss(t).join(' ');
@@ -671,22 +671,23 @@
     const G = P(d, 'gs'), B = P(d, 'bs'), p = pgOf(d), f = pf(d), t = [];
     const frei = ohnePunkt(p.gew);
     if (frei) t.push(`Die Gewaltbereitschaft ${B.gen} zeigte sich im vorliegenden Fall deutlich: ${cap(frei)}.`);
-    if (f.has('intensitaet')) t.push('Die Intensität des Angriffs und das Verletzungsbild lassen auf eine erhebliche Gewaltbereitschaft schließen.');
+    if (f.has('intensitaet')) t.push(`Auf eine erhebliche Gewaltbereitschaft lassen ${frei ? 'auch ' : ''}die Intensität des Angriffs und das Verletzungsbild schließen.`);
     if (f.has('hals')) t.push(`Der Angriff richtete sich gegen den Hals ${G.gen}. Ein solcher Angriff kann lebensbedrohlich sein und kennzeichnet eine besondere Gefährlichkeit.`);
     if (f.has('waffe')) t.push(`Bei der Tat setzte ${B.nom} einen gefährlichen Gegenstand ein.`);
+    // Sachschäden und Kinder vor der Drohung – danach geht es mit „Er“ weiter, statt zweimal „Der Beschuldigte“
+    if (f.has('kinderAnw') && kinderN(d)) t.push(`Selbst die Anwesenheit der Kinder hielt ${B.akk} nicht von der Tat ab, was ${poss(B, 'e')} Skrupellosigkeit unterstreicht.`);
+    if (f.has('wohnung')) { const sp = SPUREN.filter(([k]) => arr(getPath(d, 'ort.spuren')).includes(k)).map(x => x[2]); t.push(`Von einer erheblichen Aggression zeugen zudem die Sachschäden in der Wohnung${sp.length ? ` (${joinUnd(sp)})` : ''}.`); }
     if (f.has('drohung') && f.has('tod')) t.push(`${B.Nom} kündigte ${G.dat} weitere Gewalt an und drohte sogar mit dem Tod.`);
     else if (f.has('drohung')) t.push(`${B.Nom} drohte ${G.dat} weitere Gewalt an.`);
     else if (f.has('tod')) t.push(`${B.Nom} drohte ${G.dat} mit dem Tod.`);
-    if (f.has('kinderAnw') && kinderN(d)) t.push(`Die Anwesenheit der Kinder hielt ${B.akk} nicht von der Tat ab, was ${poss(B, 'e')} Skrupellosigkeit unterstreicht.`);
-    if (f.has('wohnung')) { const sp = SPUREN.filter(([k]) => arr(getPath(d, 'ort.spuren')).includes(k)).map(x => x[2]); t.push(`Die Sachschäden in der Wohnung${sp.length ? ` (${joinUnd(sp)})` : ''} zeugen von einer erheblichen Aggression.`); }
     // Verhalten nach der Tat – stand die beschuldigte Person schon im Satz davor vorn, geht es mit dem Pronomen weiter
     let er = t.length > 0 && t[t.length - 1].startsWith(B.Nom + ' '); const Wer = () => { const s = er ? B.Er : B.Nom; er = true; return s; };
     const zeigte = [f.has('uneinsichtig') ? 'uneinsichtig' : '', f.has('aggressiv') ? 'aggressiv' : ''].filter(Boolean);
     if (zeigte.length) t.push(`${Wer()} zeigte sich gegenüber den eingesetzten Beamten ${joinUnd(zeigte)}.`);
     const tat = [f.has('herunter') ? 'spielte das Geschehen herunter' : '', f.has('schuld') ? `sah die Schuld bei ${G.dat}` : ''].filter(Boolean);
     if (tat.length) t.push(`${Wer()} ${joinUnd(tat)}.`);
-    if (f.has('bezug')) t.push(`${B.Dat} fehlen erkennbar der Bezug zum eigenen Fehlverhalten und das Einsichtsvermögen in das Unrecht ${poss(B, 'es')} Handelns.`);
-    if (f.has('kontrolle')) t.push(`Nach Angaben ${G.gen} zeigt ${B.nom} ein ausgeprägtes Eifersuchts- und Kontrollverhalten.`);
+    if (f.has('bezug')) { t.push(`${B.Dat} fehlen erkennbar der Bezug zum eigenen Fehlverhalten und das Einsichtsvermögen in das Unrecht ${poss(B, 'es')} Handelns.`); er = true; }
+    if (f.has('kontrolle')) t.push(`Nach Angaben ${G.gen} zeigt ${er ? B.er + ' zudem' : B.nom} ein ausgeprägtes Eifersuchts- und Kontrollverhalten.`);
     if (legitim(d)) t.push(`Vor diesem Hintergrund muss davon ausgegangen werden, dass der Einsatz von Gewalt für ${B.akk} ein legitimes Mittel darstellt, ${f.has('kontrolle') ? `um ${G.dat} aufzuzeigen, wie ${G.er} zu leben hat` : `um ${poss(B, 'e')} Interessen gegenüber ${G.dat} durchzusetzen`}.`);
     return fluss(t).join(' ');
   }
@@ -706,7 +707,7 @@
     if (items.length) {
       const rq = pa(d, 'rq'), Q = [rq.has('angaben') ? `den Angaben ${G.gen}` : '', rq.has('eigene') ? `${poss(B, 'en')} eigenen Angaben` : '', rq.has('wohnung') ? 'den Feststellungen in der Wohnung' : '', rq.has('poliz') ? 'polizeilichen Erkenntnissen' : ''].filter(Boolean);
       const nach = Q.length === 1 && rq.has('angaben') ? `Nach Angaben ${G.gen}` : Q.length === 1 && rq.has('eigene') ? `Nach eigenen Angaben ${B.gen}` : `Nach ${joinUnd(Q)}`;
-      t.push(`${Q.length ? `${nach} bestehen bei ${Q.length === 1 && rq.has('eigene') ? B.ihm : B.dat}` : `Bei ${B.dat} bestehen${rz.size ? ' zudem' : ''}`} Hinweise auf ${joinUnd(items)}.`);
+      t.push(`${Q.length ? `${nach} bestehen bei ${Q.length === 1 && rq.has('eigene') ? B.ihm : B.dat}` : `Bei ${rz.size ? B.ihm : B.dat} bestehen${rz.size ? ' zudem' : ''}`} Hinweise auf ${joinUnd(items)}.`);
     }
     if (rz.has('alk') || rp.has('alk')) {
       t.push('Alkohol wirkt enthemmend, senkt die Hemmschwelle zur Gewaltanwendung und mindert die Fähigkeit, das eigene Verhalten zu steuern.');
@@ -743,9 +744,9 @@
     else if (f.has('psych')) t.push(`Die Handlungen ${B.gen} führen nach eigenen Angaben ${G.gen} zu einer psychischen Belastungssituation.`);
     if (f.has('angstGs')) {
       const gesehen = ANGST_VERH.some(k => verhOf(d).has(k)) || arr(getPath(d, 'ein.wirk')).some(k => k === 'veraengstigt' || k === 'eingeschuechtert');
-      t.push(gesehen ? `Die bei Eintreffen der Beamten beschriebene Angst ${G.gen} vor ${B.dat} zeigt, dass ${G.er} weitere Übergriffe befürchtet.` : `${G.Nom} zeigte gegenüber den Beamten deutliche Anzeichen von Angst vor ${B.dat}. Dies spricht dafür, dass ${G.er} weitere Übergriffe befürchtet.`);
+      t.push(gesehen ? `Wie bei Eintreffen der Beamten beschrieben, hat ${G.nom} erkennbar Angst vor ${B.dat} und befürchtet weitere Übergriffe.` : `${G.Nom} zeigte gegenüber den Beamten deutliche Anzeichen von Angst vor ${B.dat}. Dies spricht dafür, dass ${G.er} weitere Übergriffe befürchtet.`);
     }
-    if (f.has('abhaengig')) t.push(`${G.Nom} ist wirtschaftlich von ${B.dat} abhängig, was es ${G.ihm} erschwert, sich aus der Situation zu lösen.`);
+    if (f.has('abhaengig')) t.push(`Wirtschaftlich ist ${G.nom} von ${B.dat} abhängig, was es ${G.ihm} erschwert, sich aus der Situation zu lösen.`);
     return fluss(t).join(' ');
   }
   /**
