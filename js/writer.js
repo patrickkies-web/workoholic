@@ -13,7 +13,7 @@
   // Reihenfolge = Reihenfolge der Kacheln: zuerst der Vorgang aus Abschnitten, gleich danach die Zusatzbausteine (legen einen
   // Vorgang an und öffnen dort ihr Untermenü); die Eintreffsituation direkt nach „Allgemeines“. Personenbeschreibung,
   // Fahrzeugbeschreibung und Maßnahmen haben keine eigene Kachel – sie entstehen über die Zusatzbausteine.
-  for (const m of [window.WVorgang, window.WZusatz, window.WDok, window.WVUF, window.WVermisst, window.WHGV, window.WHG, window.WAnzeige, window.WEin, window.WUnfallort, window.WFEB, window.WSKZ, window.WSchild, window.WGEW, window.WPsychKG, window.WBP, window.WPB, window.WFZ, window.WMass]) if (m) MODULES[m.id] = m;
+  for (const m of [window.WVorgang, window.WZusatz, window.WDok, window.WVUF, window.WVermisst, window.WHGV, window.WGPB, window.WHG, window.WAnzeige, window.WEin, window.WUnfallort, window.WFEB, window.WSKZ, window.WSchild, window.WGEW, window.WPsychKG, window.WBP, window.WPB, window.WFZ, window.WMass]) if (m) MODULES[m.id] = m;
   /** Vorgang aus mehreren Abschnitten (js/vorgang.js): Reihenfolge, Kontext-Matrix, Gesamttext. */
   const VG = window.WVorgang ? window.WVorgang.core : null;
   if (window.WVorgang) window.WVorgang.bind({ find: id => (W() && W().unlocked() ? W().find(id) : null), modules: MODULES });

@@ -199,8 +199,7 @@
    *         rz: ['alk','drog'] zur Tatzeit, rp: ['alk','btm','keine'] Hinweise auf ein Problem, rq: [Quellen],
    *         st: ['gras','synth'], sy: [Gründe], syText, geld: 'ja'|'nein', gw: [woran], gText,
    *         gew: Gewaltbereitschaft in eigenen Worten, ug: [woran unterlegen], eh: [im Hinblick auf], ehText,
-   *         text, schluss: false = ohne Schlusssatz, sub: false = ohne Begründung, legitimAus: ohne Rückschluss,
-   *         kl: [angekreuzte Umstände der Kurzfassung], kz: eigene Zeilen, km: 'wvrv'|'rv', kd: 'strich'|'x'|'alle' }
+   *         text, schluss: false = ohne Schlusssatz, sub: false = ohne Begründung, legitimAus: ohne Rückschluss }
    */
   /** Warum sie sich wieder begegnen werden (Labels: Text oder (G, B) => Text). */
   const PG_NAEHE = [
@@ -233,46 +232,6 @@
   /** Alte Vorgänge: Umstände der früheren Liste, die jetzt eigene Fragen haben. */
   const PG_ALT = ['wiederholt', 'vorerk', 'naehe', 'rausch', 'legitim'];
   const PG_FOLIEN = ['pgN', 'pgV', 'pgT', 'pgR', 'pgO', 'pgE'];
-  /**
-   * Kurzfassung fürs Formular: Umstände zum Ankreuzen, untereinander. Jede Zeile steht für sich und nennt die Personen
-   * in den Begriffen des § 34a PolG NRW („gefährdete Person“, „betroffene Person“) – ohne Namen, ohne Geschlecht,
-   * damit sie zu jedem Fall passt. [Gruppe, [[Schlüssel, Zeile], …]]
-   */
-  const PG_KURZ = [
-    ['Die Tat', [
-      ['koerper', 'Körperliche Gewalt gegen die gefährdete Person'], ['verletzt', 'Die gefährdete Person wurde verletzt'],
-      ['hals', 'Angriff gegen den Hals (Würgen, Drosseln)'], ['waffe', 'Waffe oder gefährlicher Gegenstand eingesetzt'],
-      ['drohung', 'Weitere Gewalt angedroht'], ['tod', 'Drohung mit dem Tod'],
-      ['freiheit', 'Gefährdete Person eingesperrt, festgehalten oder am Verlassen der Wohnung gehindert'],
-      ['sach', 'Sachen in der Wohnung beschädigt oder zerstört'], ['kinderAnw', 'Kinder haben die Tat miterlebt']]],
-    ['Vorgeschichte', [
-      ['vor', 'Gleichgelagerte Vorfälle sind bereits bekannt'], ['zunahme', 'Die Übergriffe werden häufiger und heftiger'],
-      ['frueherWv', 'Früher bereits Wohnungsverweisung oder Rückkehrverbot'], ['verstoss', 'Früherer Verstoß gegen Rückkehrverbot oder Schutzanordnung'],
-      ['schutz', 'Gerichtliche Schutzanordnung besteht bereits']]],
-    ['Betroffene Person', [
-      ['alk', 'Betroffene Person stand unter Alkoholeinfluss'], ['drog', 'Betroffene Person stand unter Drogeneinfluss'],
-      ['sucht', 'Hinweise auf ein Alkohol- oder Drogenproblem der betroffenen Person'],
-      ['uneinsichtig', 'Betroffene Person ist uneinsichtig oder spielt die Tat herunter'],
-      ['aggressiv', 'Betroffene Person war auch gegenüber der Polizei aggressiv'], ['kontrolle', 'Ausgeprägte Eifersucht, Kontrollverhalten'],
-      ['rueckkehr', 'Betroffene Person hat angekündigt zurückzukehren'], ['suizid', 'Betroffene Person hat mit Suizid gedroht']]],
-    ['Gefährdete Person', [
-      ['angst', 'Gefährdete Person hat erkennbar Angst vor weiteren Übergriffen'], ['unterlegen', 'Gefährdete Person ist körperlich deutlich unterlegen'],
-      ['schwanger', 'Gefährdete Person ist schwanger'], ['eingeschr', 'Gefährdete Person ist durch Alter, Krankheit oder Behinderung eingeschränkt'],
-      ['abhaengig', 'Gefährdete Person ist wirtschaftlich abhängig']]],
-    ['Lebensumstände', [
-      ['wohnung', 'Gemeinsame Wohnung – weitere Begegnungen sind unvermeidbar'], ['kinder', 'Kinder leben im Haushalt'],
-      ['trennung', 'Trennung steht bevor oder ist ausgesprochen'], ['geld', 'Finanzielle Engpässe belasten den Haushalt']]]
-  ];
-  /** Was aus der ausführlichen Prognose (Pfad|Wert) zu welcher Zeile der Kurzfassung passt – nur als Vorschlag. */
-  const KURZ_VON = {
-    'prog.f|intensitaet': 'verletzt', 'prog.f|hals': 'hals', 'prog.f|waffe': 'waffe', 'prog.f|drohung': 'drohung', 'prog.f|tod': 'tod', 'prog.f|wohnung': 'sach', 'prog.f|kinderAnw': 'kinderAnw',
-    'prog.f|zunahme': 'zunahme', 'prog.f|frueherWv': 'frueherWv', 'prog.f|verstoss': 'verstoss', 'prog.f|schutzanordnung': 'schutz',
-    'prog.rz|alk': 'alk', 'prog.rz|drog': 'drog', 'prog.rp|alk': 'sucht', 'prog.rp|btm': 'sucht',
-    'prog.f|uneinsichtig': 'uneinsichtig', 'prog.f|bezug': 'uneinsichtig', 'prog.f|herunter': 'uneinsichtig', 'prog.f|schuld': 'uneinsichtig',
-    'prog.f|aggressiv': 'aggressiv', 'prog.f|kontrolle': 'kontrolle', 'prog.f|rueckkehr': 'rueckkehr',
-    'prog.f|angstGs': 'angst', 'prog.f|unterlegen': 'unterlegen', 'prog.ug|schwanger': 'schwanger', 'prog.ug|alter': 'eingeschr', 'prog.ug|krank': 'eingeschr', 'prog.f|abhaengig': 'abhaengig',
-    'prog.f|haushalt': 'wohnung', 'prog.f|trennung': 'trennung'
-  };
   const SONST_KIND = [['ueberfordert', 'sichtlich überfordert mit der Situation'], ['eingeschuechtert', 'eingeschüchtert'], ['veraengstigt', 'verängstigt'], ['nervoes', 'nervös'], ['ruhig', 'ruhig']];
   const ABSCHNITTE = [['ein', 'Eintreffsituation', '2'], ['gs', 'Maßnahmen gegenüber der geschädigten Person', '4'], ['bs', 'Maßnahmen gegenüber der beschuldigten Person', '5'], ['prog', 'Gefahrenprognose', '6'], ['sonst', 'Maßnahmen/Sonstiges', '7']];
 
@@ -850,56 +809,6 @@
   }
   const progLeer = d => { const p = pgOf(d); return !arr(p.f).length && !p.vor && !arr(p.rz).length && !arr(p.rp).length && !p.geld && !has(p.text) && !has(p.gew); };
 
-  /* ---------- Kurzfassung fürs Formular: Ankreuzliste und allgemeiner Teil ---------- */
-  /** Eigene Zeilen: je Zeile ein Umstand – ohne Aufzählungszeichen, ohne Schlusspunkt, Anfang groß. */
-  const kurzEigene = d => str(pgOf(d).kz).split(/\r?\n/).map(z => z.replace(/^\s*(?:[-–—•*]|\[[ xX]?\])\s*/, '').replace(/\s+/g, ' ').trim().replace(/[.;,]+$/, '')).filter(Boolean).map(cap).slice(0, 12);
-  /** Welche Maßnahme der Schlusssatz nennt: eigene Wahl auf der Folie, sonst die der Maßnahmen, sonst beides. */
-  const kurzMass = d => { const k = pgOf(d).km, a = wvArt(d); return k === 'rv' || k === 'wvrv' ? k : a === 'rv' ? 'rv' : 'wvrv'; };
-  const kurzAn = d => { const kl = new Set(arr(pgOf(d).kl)); return [...PG_KURZ.flatMap(g => g[1]).filter(([k]) => kl.has(k)).map(x => x[1]), ...kurzEigene(d)]; };
-  /** Die Liste, wie sie ins Formular kommt: Striche, [x] vor dem Zutreffenden oder alle Zeilen mit [x] / [ ]. */
-  function kurzListe(d) {
-    const p = pgOf(d), kl = new Set(arr(p.kl)), eig = kurzEigene(d), an = kurzAn(d);
-    if (!an.length) return '';
-    const kopf = 'Der Gefahrenprognose liegen folgende Umstände zugrunde:';
-    if (p.kd === 'alle') {
-      const t = [kopf.replace(':', ' ([x] = trifft zu):')];
-      for (const [g, L] of PG_KURZ) { t.push(g + ':'); for (const [k, l] of L) t.push(`${kl.has(k) ? '[x]' : '[ ]'} ${l}`); }
-      if (eig.length) { t.push('Weitere Umstände:'); for (const l of eig) t.push('[x] ' + l); }
-      return t.join('\n');
-    }
-    return [kopf, ...an.map(l => (p.kd === 'x' ? '[x] ' : '– ') + l)].join('\n');
-  }
-  /**
-   * Der allgemeine Teil: Gewaltspirale, gegenwärtige Gefahr, mildere Mittel, Abwägung, Unerlässlichkeit.
-   * Bewusst ohne Namen und Einzelheiten – er passt zu jedem Fall, ersetzt aber die Umstände darüber nicht.
-   */
-  function kurzAllgemein(d) {
-    const M = kurzMass(d) === 'rv' ? { nom: 'Das Rückkehrverbot', sind: 'ist', sie: 'es ist' } : { nom: 'Die Wohnungsverweisung und das Rückkehrverbot', sind: 'sind', sie: 'sie sind' };
-    return [
-      'Häusliche Gewalt ist erfahrungsgemäß kein einmaliges Ereignis. Sie verläuft typischerweise in einem Kreislauf aus Spannungsaufbau, Gewaltausbruch und anschließender Reue oder Beschwichtigung, der sich in immer kürzeren Abständen und mit zunehmender Heftigkeit wiederholt (Gewaltspirale). Aus eigener Kraft kann die gefährdete Person diesen Kreislauf häufig nicht durchbrechen, solange sie der betroffenen Person in der Wohnung nicht ausweichen kann.',
-      `${kurzAn(d).length ? 'Aufgrund der genannten Umstände' : 'Aufgrund des festgestellten Sachverhalts'} ist davon auszugehen, dass es ohne polizeiliches Einschreiten in allernächster Zeit zu weiteren Übergriffen kommt. Es besteht eine gegenwärtige Gefahr für Leib, Leben oder Freiheit der gefährdeten Person, die von der betroffenen Person ausgeht.`,
-      'Mildere, gleich geeignete Mittel stehen nicht zur Verfügung: Ein Platzverweis wirkt nur kurzfristig und eine Gefährderansprache allein lässt keine nachhaltige Verhaltensänderung erwarten. Nur die räumliche Trennung unterbricht die Gewaltspirale und schützt die gefährdete Person wirksam vor weiteren Übergriffen. Sie verschafft ihr zudem die Zeit, in Ruhe über ihre weitere Lebensgestaltung zu entscheiden und gegebenenfalls Schutz nach dem Gewaltschutzgesetz zu beantragen. Das Interesse der betroffenen Person, die Wohnung weiter zu nutzen, tritt für die Dauer der Maßnahme hinter den Schutz der gefährdeten Person zurück.',
-      `${M.nom} gemäß § 34a PolG NRW ${M.sind} daher unerlässlich; ${M.sie} geeignet, erforderlich und angemessen.`
-    ].join('\n\n');
-  }
-  /** Kurzfassung fürs Formular: oben die angekreuzten Umstände, darunter der allgemeine Teil. */
-  const kurzPrognose = d => [kurzListe(d), kurzAllgemein(d)].filter(Boolean).join('\n\n');
-  const kurzBenutzt = d => kurzAn(d).length > 0;
-  /**
-   * Vorschläge für die Ankreuzliste [{ v: Zeile, aus: Herkunft }]: was in der ausführlichen Prognose schon angetippt ist
-   * und was die Folien davor hergeben – nichts davon ist von selbst angekreuzt.
-   */
-  function kurzVorschlaege(d) {
-    const p = pgOf(d), out = [], add = (v, aus) => { if (v && !out.some(x => x.v === v)) out.push({ v, aus }); };
-    for (const [pv, v] of Object.entries(KURZ_VON)) { const [path, val] = pv.split('|'); if (arr(getPath(d, path)).includes(val)) add(v, 'Gefahrenprognose'); }
-    if (p.vor === 'ja') add('vor', 'Gefahrenprognose');
-    if (p.geld === 'ja') add('geld', 'Gefahrenprognose');
-    if (getPath(d, 'gs.verl') === 'ja') add('verletzt', 'Verletzungen');
-    if (kinderN(d)) add('kinder', 'Wer war da: Kinder in der Wohnung');
-    for (const x of vorschlaege(d)) add(KURZ_VON[x.p + '|' + x.v], x.aus);
-    return out;
-  }
-
   /* ---------- Verknüpfungen: was schon erfasst ist und zu einer Frage der Prognose passt ---------- */
   const kurzZ = (s, n = 38) => { s = str(s).replace(/\s+/g, ' '); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
   /** Vorschläge [{ p: Pfad, v: Wert, f: Folie, aus: Herkunft }] – nur aus Eingaben, nie aus Vermutungen. */
@@ -987,7 +896,7 @@
   const fmtDatum = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str(iso)); return m ? `${m[3]}.${m[2]}.${m[1]}` : str(iso); };
   const fmtEuro = v => { const n = Number(String(v).replace(/\./g, '').replace(',', '.')); return Number.isFinite(n) ? n.toLocaleString('de-DE') + ' €' : str(v); };
   const TEXTE = { ein: eintreffen, gs: opferText, bs: taeterText, prog: prognoseText, sonst: sonstText };
-  const LIVE = { ...TEXTE, kind: d => [kinderText(d), weitereText(d)].filter(Boolean).join(' '), ort: d => tatort(d, namen(d)), pgN: naeheText, pgV: vorText, pgT: gewaltText, pgR: rauschText, pgO: gsLageText, pgF: kurzPrognose };
+  const LIVE = { ...TEXTE, kind: d => [kinderText(d), weitereText(d)].filter(Boolean).join(' '), ort: d => tatort(d, namen(d)), pgN: naeheText, pgV: vorText, pgT: gewaltText, pgR: rauschText, pgO: gsLageText };
   const nrOf = (d, k) => { const v = getPath(d, 'nr.' + k); return v === undefined ? ABSCHNITTE.find(a => a[0] === k)[2] : str(v).replace(/[^\d.]/g, '').replace(/\.+$/, ''); };
   /** Überschrift mit Rolle in der passenden Form: „Maßnahmen gegenüber der Geschädigten“. */
   function titel(d, k) {
@@ -1166,7 +1075,7 @@
   const V = { id: null, s: 'mask', f: 'bet', focus: '', auf: new Set() }; // auf: Übernahmen, die zum Ändern aufgeklappt sind
   /** Antworten, die sich ausschließen: wer die eine antippt, wählt die andere ab. */
   const EXKL = { 'prog.f': { ehe: ['paar'], paar: ['ehe'] }, 'prog.rp': { keine: ['alk', 'btm'], alk: ['keine'], btm: ['keine'] } };
-  const folien = d => { const a = wvArt(d); return ['bet', ...(verlWo(d) ? [] : ['verl']), 'ort', 'anw', 'tuer', 'wohn', 'verh', 'sa', 'gs', 'bs1', ...(a === 'wvrv' || a === 'rv' ? ['bs2'] : []), ...PG_FOLIEN, 'pgF', 'sonst']; };
+  const folien = d => { const a = wvArt(d); return ['bet', ...(verlWo(d) ? [] : ['verl']), 'ort', 'anw', 'tuer', 'wohn', 'verh', 'sa', 'gs', 'bs1', ...(a === 'wvrv' || a === 'rv' ? ['bs2'] : []), ...PG_FOLIEN, 'sonst']; };
   const $ = s => document.querySelector(s);
   /** ab: zweites Tippen hebt die Auswahl wieder auf */
   const seg = (path, cur, opts, cls = 'w-seg', ab = false) => `<div class="${cls}" role="group">${opts.map(([v, l]) => `<button type="button" class="${cls === 'w-seg' ? 'w-opt' : 'chip'}" data-sd="set" data-p="${esc(path)}" data-v="${esc(v)}"${ab ? ' data-ab="1"' : ''} aria-pressed="${String(cur === v)}">${esc(l)}</button>`).join('')}</div>`;
@@ -1326,8 +1235,7 @@
     const kidsL = kn.gem.length ? `${kn.gem.length > 1 ? 'Gemeinsame Kinder' : 'Gemeinsames Kind'}${kNam(kn.gem) ? ': ' + kNam(kn.gem) : ''}` : kn.bs.length ? `Kind ${B.gen}${kNam(kn.bs) ? ': ' + kNam(kn.bs) : ''}` : '';
     const famHint = famOf(data) && !pf0.has('ehe') && !pf0.has('paar') ? `<p class="w-hint sd-hint">Zum Abgleich: gleicher Nachname (${esc(famOf(data))}) – verheiratet, Partner oder verwandt?</p>` : '';
     const pgN = `${vorKnopf('pgN')}<div class="w-q" data-q="naehe"><span class="w-lbl">Was spricht dafür, dass ${esc(B.nom)} die Nähe ${esc(zuDat(G))} sucht?</span>${vflips('prog.f', pr.f, PG_NAEHE.filter(([k]) => k !== 'kinder' || kidsL).map(([k, l]) => [k, k === 'kinder' ? kidsL : l]))}${famHint}${wid('pgN')}</div>
-      ${out('pgN', naeheText(data), 'Im Text')}
-      <div class="w-q" data-q="zuKurz"><div class="w-chips"><button type="button" class="chip sm" data-sd="geh" data-f="pgF">Nur ankreuzen: Kurzfassung fürs Formular ›</button></div></div>`;
+      ${out('pgN', naeheText(data), 'Im Text')}`;
     const pgV = `<div class="w-q" data-q="vor"><span class="w-lbl">Sind gleichgelagerte Sachverhalte zu Lasten ${esc(G.gen)} bekannt?${wv ? ' <i class="w-req" title="Pflicht">•</i>' : ''}</span>${seg('prog.vor', pr.vor, [['ja', 'Ja'], ['nein', 'Nein, nichts bekannt']], 'w-chips', true)}
         ${pr.vor ? `<div class="sd-inl"><span class="w-hint">${pr.vor === 'ja' ? 'Woher bekannt?' : 'Geprüft:'}</span>${flips('prog.vq', pr.vq, [['poliz', 'Polizeiliche Auskunftssysteme'], ['angaben', `Angaben ${G.gen}`]])}</div>` : ''}
         ${pr.vor === 'ja' ? `<div class="sd-inl"><span class="w-hint">Wie oft?</span>${seg('prog.vh', pr.vh, [['einmal', 'Einmal'], ['mehrfach', 'Mehrfach']], 'w-chips', true)}</div>` : ''}</div>
@@ -1363,17 +1271,6 @@
       <div class="w-q" data-q="progT">${satz('Eigene Ergänzung (ganze Sätze, optional)', textIn('hgProgT', 'prog.text', pr.text, `${B.Er} kündigte an, „das nächste Mal richtig zuzuschlagen“`, 600))}</div>
       <div class="w-q" data-q="schluss"><div class="w-chips">${tog('prog.schlussAus', pr.schluss === false, 'Ohne Schlusssatz „weitere gleichgelagerte Delikte …“').replace('data-sd="tog" data-p="prog.schlussAus"', 'data-sd="aus" data-p="prog.schluss"')}${wv ? tog('prog.subAus', pr.sub === false, 'Ohne Begründung zu § 34a').replace('data-sd="tog" data-p="prog.subAus"', 'data-sd="aus" data-p="prog.sub"') : ''}</div>${wv ? '' : '<p class="w-hint sd-hint">Die Begründung, warum Wohnungsverweisung und Rückkehrverbot unerlässlich sind, entsteht, sobald bei den Maßnahmen § 34a gewählt ist.</p>'}</div>
       ${out('prog', prognoseText(data))}`;
-    /* --- Kurzfassung fürs Formular: Umstände untereinander zum Ankreuzen, darunter der allgemeine Teil --- */
-    const KV = kurzVorschlaege(data), kl = new Set(arr(pr.kl)), kaus = new Map(KV.map(x => [x.v, x.aus])), kOffen = KV.filter(x => !kl.has(x.v)).length;
-    const kzeile = ([k, l]) => { const on = kl.has(k), r = !on && kaus.get(k); return `<li><button type="button" class="hg-kz${r ? ' hg-kv' : ''}" data-sd="flip" data-p="prog.kl" data-v="${k}" aria-pressed="${String(on)}"><i aria-hidden="true"></i><span>${esc(l)}${r ? `<small>${esc(r)}</small>` : ''}</span></button></li>`; };
-    const pgF = `${kOffen ? `<div class="w-q" data-q="kvor"><div class="w-info hg-vk"><span>${kOffen === 1 ? 'Ein Vorschlag' : `${kOffen} Vorschläge`} aus deinen Eingaben – gestrichelt, mit Herkunft. Antippen übernimmt.</span><button type="button" class="btn btn-light btn-sm" data-sd="kvorsch">Alle ankreuzen</button></div></div>` : ''}
-      <div class="w-q" data-q="kl"><span class="w-lbl">Was trifft zu?</span>
-        ${PG_KURZ.map(([g, L]) => `<span class="hg-kg">${esc(g)}</span><ul class="hg-kl">${L.map(kzeile).join('')}</ul>`).join('')}</div>
-      <div class="w-q" data-q="kz"><label class="w-lbl" for="hgKz">Weitere Umstände (je Zeile einer, optional)</label><textarea class="input" id="hgKz" data-sk="prog.kz" rows="2" placeholder="Betroffene Person besitzt einen Zweitschlüssel" autocomplete="off" autocapitalize="sentences" spellcheck="true" maxlength="600">${esc(pr.kz || '')}</textarea></div>
-      <div class="w-q" data-q="km"><span class="w-lbl">Maßnahme im Schlusssatz</span>${seg('prog.km', kurzMass(data), [['wvrv', 'Wohnungsverweisung + Rückkehrverbot'], ['rv', 'Nur Rückkehrverbot']], 'w-chips')}</div>
-      <div class="w-q" data-q="kd"><span class="w-lbl">So steht die Liste im Formular</span>${seg('prog.kd', pr.kd === 'x' || pr.kd === 'alle' ? pr.kd : 'strich', [['strich', '– Striche'], ['x', '[x] nur Zutreffendes'], ['alle', '[x] / [ ] alle Zeilen']], 'w-chips')}</div>
-      ${kurzBenutzt(data) ? '' : '<div class="w-q" data-q="kleer"><p class="w-hint sd-hint hg-warn">Noch nichts angekreuzt. Der allgemeine Teil allein trägt die Maßnahme nicht – die Prognose braucht Tatsachen aus diesem Einsatz.</p></div>'}
-      <div class="w-q" data-q="kout"><div class="w-out"><div class="w-out-h"><span class="w-lbl">So steht es im Formular</span><button type="button" class="btn btn-light btn-sm" data-sd="copyk">Kopieren</button></div><pre class="w-out-t" data-live="pgF">${esc(kurzPrognose(data))}</pre></div></div>`;
     /* --- 7 Maßnahmen/Sonstiges --- */
     const sonst = `${kinderN(data) ? `<div class="w-q" data-q="skind"><span class="w-lbl">Wie wirkten die Kinder?</span>${flips('sonst.kind', s.kind, SONST_KIND)}<div class="w-chips sd-gap">${tog('sonst.schlafen', s.schlafen, 'Schliefen während des Einsatzes')}</div><span class="w-lbl sd-gap">Weiterleitung</span>${seg('sonst.weiter', s.weiter, [['anregen', 'An entsprechende Stellen weiterleiten (anregen)'], ['ja', 'Jugendamt informiert']], 'w-chips', true)}</div>` : ''}
       <div class="w-q" data-q="doku"><div class="w-chips">${tog('sonst.doku', s.doku, 'Dokument „Dokumentation über den Polizeieinsatz bei häuslicher Gewalt“')}</div>${s.doku ? `<div class="sd-gap">${seg('sonst.dokuAn', s.dokuAn || 'bs', [['bs', `an ${B.akk} zugestellt`], ['gs', `an ${G.akk} ausgehändigt`]], 'w-chips')}</div>` : ''}</div>
@@ -1402,7 +1299,6 @@
       pgR: ['Alkohol, Drogen und Geld', 'Gefahrenprognose 4/6 · Was die Schilderungen und die Wohnung schon zeigen, steht als Vorschlag da.', pgR],
       pgO: [`Wie verletzlich ist ${G.nom}?`, 'Gefahrenprognose 5/6 · Nur, was du siehst oder was sie selbst angibt.', pgO],
       pgE: ['Prognose und Begründung', 'Gefahrenprognose 6/6 · Was erfasst ist, wird zur Begründung, warum Wohnungsverweisung und Rückkehrverbot unerlässlich sind.', pgE],
-      pgF: ['Kurzfassung zum Ankreuzen', 'Fürs Formular · Umstände untereinander ankreuzen, darunter steht der allgemeine Teil. Ohne Namen – passt zu jedem Fall.', pgF],
       sonst: ['Maßnahmen/Sonstiges', '', sonst]
     }[V.f];
     return `${api.kopf({ pos: [i + 1, F.length], jump: false, titel: SEITE[0], lead: SEITE[1] })}
@@ -1420,7 +1316,6 @@
       <div class="w-grid sd-grid">
         ${miss.length ? `<div class="w-q"><div class="w-warn fo-warn"><span>Noch offen: ${esc(miss.join(', '))}.</span><button type="button" class="btn btn-ghost btn-sm" data-sd="mask">Nachtragen</button></div></div>` : ''}
         ${blocks}
-        ${kurzBenutzt(data) ? `<div class="w-q" data-q="kout"><div class="w-out"><div class="w-out-h"><span class="w-lbl">Gefahrenprognose – Kurzfassung fürs Formular <i class="w-hint-i">gehört nicht in den Bericht</i></span><button type="button" class="btn btn-light btn-sm" data-sd="copyk">Kopieren</button></div><pre class="w-out-t" data-live="pgF">${esc(kurzPrognose(data))}</pre></div></div>` : ''}
         ${vg && vg.nrAuto ? '' : `<div class="w-q" data-q="nrs"><span class="w-lbl">Nummern der Abschnitte (wie in der Vorlage: 1 Einsatzanlass und 3 Schilderungen kommen aus den eigenen Abschnitten)</span><div class="hg-nrs">${nums}</div></div>`}
       </div>
       <button type="button" class="btn btn-light fo-wide" data-sd="copyall">Alles kopieren</button>
@@ -1468,8 +1363,6 @@
         for (const x of vorschlaege(data).filter(y => y.f === b.dataset.f)) { let a2 = arr(getPath(data, x.p)).slice(); if (a2.includes(x.v)) continue; a2.push(x.v); const ex = (EXKL[x.p] || {})[x.v]; if (ex) a2 = a2.filter(y => !ex.includes(y)); setPath(data, x.p, a2); }
         save(); return true;
       }
-      case 'kvorsch': { const a2 = arr(getPath(data, 'prog.kl')).slice(); for (const x of kurzVorschlaege(data)) if (!a2.includes(x.v)) a2.push(x.v); setPath(data, 'prog.kl', a2.length ? a2 : undefined); save(); return true; }
-      case 'copyk': api.copy(kurzPrognose(data), b); return true;
       case 'geh': if (folien(data).includes(b.dataset.f)) { V.f = b.dataset.f; api.render(); } return true;
       case 'aus': setPath(data, b.dataset.p, getPath(data, b.dataset.p) === false ? undefined : false); save(); return true;
       case 'tog': setPath(data, b.dataset.p, getPath(data, b.dataset.p) ? undefined : true); save(); return true;
@@ -1549,6 +1442,6 @@
     /* Eigene Gliederung für den Vorgang: Teile, Überschrift, Text mit und ohne Überschrift; slot = Teil gehört an die Stelle dieses Abschnitts */
     gliederung: { keys: ABSCHNITTE.map(a => a[0]), slot: { ein: 'eintreffen' }, titel, abschnitt, rumpf: (d, k) => TEXTE[k](d) || '', setNr },
     core: { eintreffen, opferText, taeterText, prognoseText, sonstText, abschnitt, paket, offen, P, VERH, kinderText, weitereText, tatort, oertlichkeit, migrate, nimmt, adrOf, wOf, kinderOf, famOf, zusammen, vgPersonen, vgAntworten,
-      PG: { NAEHE: PG_NAEHE, VOR: PG_VOR, TAT: PG_TAT, PERS: PG_PERS, OPF: PG_OPF, UG: PG_UG, EH: PG_EH, SY: PG_SY, FOLIEN: PG_FOLIEN, KURZ: PG_KURZ }, kurzPrognose, kurzListe, kurzAllgemein, kurzVorschlaege, naeheText, vorText, gewaltText, rauschText, gsLageText, begruendung, faktoren, vorschlaege, widersprueche, lueckenPg }
+      PG: { NAEHE: PG_NAEHE, VOR: PG_VOR, TAT: PG_TAT, PERS: PG_PERS, OPF: PG_OPF, UG: PG_UG, EH: PG_EH, SY: PG_SY, FOLIEN: PG_FOLIEN }, naeheText, vorText, gewaltText, rauschText, gsLageText, begruendung, faktoren, vorschlaege, widersprueche, lueckenPg }
   });
 })(typeof window !== 'undefined' ? window : globalThis);
