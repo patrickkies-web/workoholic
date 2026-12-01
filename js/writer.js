@@ -682,6 +682,8 @@
     const more = `<div class="w-car-more"><button type="button" class="w-more-btn" data-more-parts="${esc(k)}" aria-expanded="${openRest}">Weitere Teile${restOn ? ` · ${restOn} gewählt` : ''}<span aria-hidden="true">${openRest ? '−' : '+'}</span></button>${openRest ? `<div class="w-chips w-rest">${rest.map(n => `<button type="button" class="chip sm w-part-chip" data-part="${esc(k)}" data-v="${esc(n)}" aria-pressed="${String(names.includes(n))}">${esc(n)}</button>`).join('')}</div>` : ''}</div>`;
     const sel = names.filter(Boolean);
     const grid = `<div class="w-car"><div class="w-car-pic">${carSvg(k, names)}</div><div class="w-car-side"><p class="w-hint w-car-hint">${sel.length ? `<b>${sel.length} ${sel.length === 1 ? 'Teil' : 'Teile'}:</b> ${esc(sel.join(', '))}` : 'Auf der Skizze die beschädigten Stellen antippen – erneut tippen hebt die Auswahl auf.'}</p>${more}</div></div>`;
+    // nurOrt: nur markieren, wo – ohne Art, Höhe und Lack je Teil (z. B. wo das flüchtige Fahrzeug beschädigt sein soll)
+    if (f.nurOrt) return `<div class="w-q full">${label(f)}${grid}</div>`;
     const cards = parts.map((p, i) => {
       const base = `${k}.${i}`;
       const arten = Array.isArray(p.arten) ? p.arten : [];

@@ -571,7 +571,11 @@
   ];
   const bemerkenAus = t => (has(t) ? BEM_WORT.filter(([, re]) => re.test(str(t))).map(([k]) => k) : []);
   const bemChip = k => (BEM[k] && BEM[k].c) || '';
-  /** Wo am flüchtigen Fahrzeug Schäden zu erwarten sind (zum Antippen): [Schlüssel, Chip, im Text]. */
+  /**
+   * Wo am flüchtigen Fahrzeug Schäden zu erwarten sind: [Schlüssel, Chip, im Text] – nur noch für Angaben, die mit der
+   * früheren Antipp-Liste gespeichert wurden (taeter.fz.schadenWo). Erfasst wird jetzt auf der Fahrzeugskizze
+   * (taeter.fz.schadenTeile, dieselben Teile wie beim Schadensbild).
+   */
   const ERWARTET = [
     ['front', 'Front', 'an der Front'], ['vl', 'Vorne links', 'vorne links'], ['vr', 'Vorne rechts', 'vorne rechts'],
     ['sl', 'Linke Seite', 'an der linken Seite'], ['sr', 'Rechte Seite', 'an der rechten Seite'],
@@ -1006,7 +1010,7 @@
         { k: 'taeter.fz', t: 'vehicle', l: 'Flüchtiges Fahrzeug', fragment: true },
         { k: 'taeter.fz.besonderheiten', t: 'text', l: 'Besonderheiten', pre: 'Besonderheiten am Fahrzeug:', ph: 'Fahrradträger am Heck, Aufschrift „Muster GmbH“ auf der Heckscheibe' },
         { k: 'taeter.fz.fluchtrichtung', t: 'text', l: 'Fluchtrichtung', pre: 'Das Fahrzeug entfernte sich', ph: 'in Richtung Innenstadt', sugg: [['Richtung …', 'in Richtung '], ['unbekannt', 'in unbekannte Richtung']] },
-        { k: 'taeter.fz.schadenWo', t: 'multi', l: 'Wo sind am flüchtigen Fahrzeug Schäden zu erwarten? (optional)', h: 'Für Fahndung und Weitergabe. Höhe und Fremdlack kommen aus dem Schadensbild dazu.', o: C.ERWARTET.map(z => [z[0], z[1]]) }
+        { k: 'taeter.fz.schadenTeile', t: 'parts', nurOrt: true, l: 'Wo soll das flüchtige Fahrzeug beschädigt sein?', h: 'Nach den Hinweisen und dem Schadensbild – für Fahndung und Weitergabe. Höhe und Fremdlack kommen aus dem Schadensbild dazu.' }
       ]
     },
     {
@@ -1291,7 +1295,7 @@
     {
       id: 'vo_flucht', phase: 'Eilt', luft: true, gen: ['deutung'], when: hinweise, title: 'Das flüchtige Fahrzeug',
       lead: 'Für die Fahndung: Was ist bekannt – auch Teile des Kennzeichens?',
-      fields: [fzAusBeschr, F('taeter.fz', { when: null }), F('taeter.fz.fluchtrichtung'), F('taeter.fz.besonderheiten', { l: 'Besonderheiten (optional)' }), F('taeter.fz.schadenWo')]
+      fields: [fzAusBeschr, F('taeter.fz', { when: null }), F('taeter.fz.fluchtrichtung'), F('taeter.fz.besonderheiten', { l: 'Besonderheiten (optional)' }), F('taeter.fz.schadenTeile')]
     },
     {
       id: 'vo_fahndung', phase: 'Eilt', luft: true, auto: autoAn, gen: ['mass'], when: hinweise,
@@ -2699,8 +2703,12 @@
     return s.join(' ');
   }
 
-  /** Die angetippten Bereiche am Verursacherfahrzeug im Wortlaut: „vorne rechts bzw. am rechten Außenspiegel“. */
-  const erwartetWo = d => joinList(C.ERWARTET.filter(z => arr(get(d, 'taeter.fz.schadenWo')).includes(z[0])).map(z => z[2]), 'bzw.');
+  /** Die auf der Skizze markierten Teile des flüchtigen Fahrzeugs: ['Stoßfänger vorne rechts', …]. */
+  const erwartetTeile = d => arr(get(d, 'taeter.fz.schadenTeile')).map(t => t && str(t.name)).filter(Boolean);
+  /** Früher angetippte Bereiche (Altbestand) im Wortlaut: ['vorne rechts', 'am Heck']. */
+  const erwartetAlt = d => C.ERWARTET.filter(z => arr(get(d, 'taeter.fz.schadenWo')).includes(z[0])).map(z => z[2]);
+  /** Wo das flüchtige Fahrzeug beschädigt sein soll, im Satz: „am Stoßfänger vorne rechts und an der Vordertür rechts“. */
+  const erwartetWo = d => joinList([...erwartetTeile(d).map(n => C.low(C.partAt(n))), ...erwartetAlt(d)]);
   /**
    * Was am Verursacherfahrzeug zu erwarten ist: wo (angetippt), in welcher Höhe und mit welchem Eigenlack (beides aus dem
    * Schadensbild am beschädigten Fahrzeug). '' = dazu ist nichts bekannt.
@@ -2717,72 +2725,85 @@
   /* ---------- Zum Weitergeben: Bausteine zum Ankreuzen, als Text zum Kopieren ---------- */
   /* Der Kasten dazu steht unter jeder Folie der Bearbeitung, auch in den anderen Abschnitten des Vorgangs (writer.js,
      weiterHtml): Er fragt weiterTeile(d), was zur Wahl steht, und weitergabe(d) nach dem Text. Für Leitstelle, Kollegen,
-     andere Vordrucke – deshalb ohne Namen. */
+     andere Vordrucke – deshalb in Stichworten (eine Zeile je Angabe, keine ganzen Sätze) und ohne Namen. */
   /** [Schlüssel, Beschriftung] in der Reihenfolge des Textes. */
-  const WEITER = [['lage', 'Unfallzeit und -ort'], ['fz01', 'Verursacherfahrzeug'], ['person', 'Personenbeschreibung'], ['fz02', 'Beschädigtes Fahrzeug']];
-  /** Fahrzeug ohne Artikel, mit allem, was bekannt ist: „Pkw VW Golf (schwarz, amtl. Kennzeichen GT-AB 123)“. */
-  const fzKopf = fz => vehicle(fz, 'nom', true).split(' ').slice(1).join(' ');
+  const WEITER = [['lage', 'Unfallzeit und -ort'], ['fz01', 'Fluchtfahrzeug'], ['person', 'Personenbeschreibung'], ['fz02', 'Beschädigtes Fahrzeug']];
+  /** Eine Stichwortzeile „Etikett: a, b, c“ – leer, wenn es nichts zu sagen gibt. */
+  const zeile = (etikett, ...teile) => { const t = teile.filter(has).map(str).join(', '); return t ? `${etikett}: ${t}` : ''; };
+  const zeilen = (...L) => L.filter(has).join('\n');
+  const ohneArtikel = v => cap(str(v).replace(/^(ein(e[mnrs]?)?|de[mnrs]|die|das)\s+/i, ''));
+  const hoehe = (a, b) => (a != null && b != null && a !== b ? `${Math.min(a, b)}–${Math.max(a, b)} cm` : a != null || b != null ? `ca. ${a != null ? a : b} cm` : '');
+  const tagZeit = (datum, zeit) => [has(datum) ? fmtDate(datum) : '', has(zeit) ? fmtTime(zeit) : ''].filter(Boolean).join(', ');
   const fzBekannt = fz => !!fz && ['art', 'marke', 'modell', 'farbe', 'kz'].some(k => has(fz[k]));
-  /**
-   * Alle Beschreibungen eines Zusatzbausteins ('pb' | 'fz') als Text – gleich, bei wem sie im Bericht stehen, und ohne den
-   * Namen der Person, die beschrieben hat: Der Text geht aus dem Haus.
-   */
-  function alleBeschr(d, feld) {
-    const M = BESCHR.find(b => b[0] === feld), core = M && M[2](); if (!core) return '';
-    const L = Object.values(get(d, M[1]) || {}).filter(b => b && typeof b === 'object').map(b => ({ ...b, von: '' })), o = { art: 'verkehr' };
-    const T = L.map(b => core.text(b, o)).filter(Boolean);
-    const ein = T.length && typeof core.einleitung === 'function' ? core.einleitung(L, o) : '';
-    return absatz(T.length && ein ? [`${ein}\n${T[0]}`, ...T.slice(1)] : T);
+  /** Fahrzeug in Stichworten: „Pkw VW Golf, dunkelblau metallic, GT-AB 1?? (Teilkennzeichen)“. */
+  const fzStich = fz => [[(C.FZ_ART[fz.art] || {}).n, str(fz.marke), str(fz.modell)].filter(Boolean).join(' '), str(fz.farbe), has(fz.kz) ? str(fz.kz).toUpperCase() + (fz.kzFragment ? ' (Teilkennzeichen)' : '') + (fz.ausland === 'ja' ? ' (ausländisch)' : '') : ''].filter(Boolean).join(', ');
+  /** Ein beschädigtes Teil in Stichworten: „Kotflügel vorne links (Kratzer / Lackabrieb, Delle; 45–60 cm; Fremdlack blau)“. */
+  function teilStich(t) {
+    const art = [...arr(t.arten).map(a => (C.SCHADEN[a] || {}).label).filter(Boolean), ohneArtikel(t.artFrei)].filter(Boolean).join(', ');
+    const zu = [art, hoehe(num(t.von), num(t.bis)), t.fremdlack === 'ja' ? 'Fremdlack' + (has(t.farbe) ? ' ' + C.low(str(t.farbe)) : '') : '', t.alt === 'ja' ? 'Altschaden' : ''].filter(Boolean).join('; ');
+    return str(t.name) + (zu ? ` (${zu})` : '');
   }
   /**
-   * Schadenshöhe gegen die Wertgrenze des bedeutenden Schadens: [[wessen Schätzung, Betrag]] → ein Satz. Liegen die
-   * Schätzungen auf verschiedenen Seiten der Grenze, steht beides da – entscheiden muss die Sachbearbeitung.
+   * Eckdaten des flüchtigen Fahrzeugs, wie eine ausführliche Fahrzeugbeschreibung sie hergibt: { art, marke, modell, farbe,
+   * kz, kzFragment, besonderheiten, fluchtrichtung, anzahl } – nur, was dort steht.
    */
-  function wertgrenzeSatz(S) {
+  function fzEck(b) {
+    const K = FZK(), v = {}; if (!K || !b) return v;
+    const art = { pkw: 'pkw', transporter: 'transporter', lkw: 'lkw', krad: 'krad', roller: 'roller', rad: 'rad' }[b.art];
+    if (art) v.art = art;
+    if (has(b.marke)) v.marke = str(b.marke);
+    if (has(b.modell)) v.modell = str(b.modell);
+    const farbe = [K.farbeText(b), str(b.farbeX)].filter(Boolean).join(' '); if (farbe) v.farbe = farbe;
+    if (has(b.kz)) { v.kz = str(b.kz).toUpperCase(); if (b.kzTeil) v.kzFragment = true; }
+    const bes = [arr(K.AUFBAU[b.art]).includes(b.aufbau) ? b.aufbau : '', str(b.artX), str(b.bes)].filter(Boolean).join(', '); if (bes) v.besonderheiten = bes;
+    const ri = K.richtText(b.richt); if (ri) v.fluchtrichtung = ri;
+    const z = K.besetzt(b); if (/^[1-4]$/.test(z)) v.anzahl = Number(z);
+    return v;
+  }
+  const beschr = (d, feld) => Object.values(get(d, feld) || {}).filter(b => b && typeof b === 'object');
+  /**
+   * Schadenshöhe gegen die Wertgrenze des bedeutenden Schadens: [[wessen Schätzung, Betrag]] → Stichwort. Liegen die
+   * Schätzungen auf verschiedenen Seiten der Grenze, steht das da – entscheiden muss die Sachbearbeitung.
+   */
+  function wertgrenzeStich(S) {
     S = S.filter(q => q[1] != null); if (!S.length) return '';
-    const G = `(§ 69 Abs. 2 Nr. 3 StGB; ${C.WERTGRENZE_QUELLE}: ab ${euro(C.WERTGRENZE)})`, ueber = S.filter(q => q[1] >= C.WERTGRENZE);
-    if (ueber.length === S.length) return `Damit ist die Wertgrenze für einen bedeutenden Schaden erreicht ${G}.`;
-    if (!ueber.length) return `Damit liegt der Schaden unter der Wertgrenze für einen bedeutenden Schaden ${G}.`;
-    return `Die Wertgrenze für einen bedeutenden Schaden ${G} ist nur nach der ${ueber[0][0]} erreicht.`;
+    const ueber = S.filter(q => q[1] >= C.WERTGRENZE);
+    return `Wertgrenze ${euro(C.WERTGRENZE)} (§ 69 Abs. 2 Nr. 3 StGB, ${C.WERTGRENZE_QUELLE}): ${ueber.length === S.length ? 'erreicht' : !ueber.length ? 'nicht erreicht' : 'nur nach Schätzung ' + ueber[0][0] + ' erreicht'}`;
   }
   /** Die Bausteine als Texte: { lage, fz01, person, fz02 } – leer, wozu noch nichts erfasst ist. */
   function weiterBau(d) {
     const x = ctx(d), B = {};
     // Unfallzeit und -ort
     const z = get(d, 'zeit') || {}, o = get(d, 'ort') || {};
-    if (has(z.art) || has(o.strasse) || has(stadt(o))) B.lage = `Verkehrsunfallflucht ${zeitPhrase(d)} ${ortKurz(d)}.`;
-    // Verursacherfahrzeug: Eckdaten, Besonderheiten, Fluchtrichtung, zu erwartende Schäden – darunter die ausführliche
-    // Beschreibung. Auch ohne Hinweise steht fest, was am Fahrzeug zu erwarten ist (Höhe, Eigenlack) – das hilft beim Suchen.
-    const f = x.fz01, a = [], erw = erwartet(d);
+    const wann = z.art === 'zeitpunkt' ? tagZeit(z.datum, z.zeit) : z.art === 'zeitraum' ? [tagZeit(z.vonDatum, z.vonZeit), tagZeit(z.bisDatum, z.bisZeit)].filter(Boolean).join(' – ') : '';
+    const flaeche = { parkplatz: 'Parkplatz', parkhaus: 'Parkhaus' }[o.art] || '';
+    const wo = [stadt(o), [str(o.strasse), str(o.hausnr)].filter(Boolean).join(' '), [flaeche, flaeche ? str(o.zugehoerigkeit) : ''].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    if (wann || wo) B.lage = zeile('VU-Flucht', wann, wo);
+    // Fluchtfahrzeug: Eckdaten – was dort fehlt, kommt aus der ersten ausführlichen Beschreibung, die es weiß; jede weitere
+    // Beschreibung, die etwas anderes sagt, bekommt eine eigene Zeile. Dazu, wo und wie es beschädigt sein soll.
+    const teile = arr(get(d, 'ub02.teile')).filter(t => t && has(t.name));
+    const hs = teile.map(t => [num(t.von), num(t.bis)]).flat().filter(n => n != null);
+    const lack = [...new Set(teile.filter(t => t.fremdlack === 'ja' && has(t.farbe)).map(t => C.low(str(t.farbe))))];
+    const erw = [[...erwartetTeile(d), ...erwartetAlt(d)].join(', '), hs.length ? 'Höhe ' + hoehe(Math.min(...hs), Math.max(...hs)) : '', lack.length ? 'Eigenlack vermutlich ' + lack.join(' bzw. ') : ''].filter(Boolean).join('; ');
     if (x.hinweise) {
-      if (fzBekannt(f)) a.push(`Verursacherfahrzeug: ${fzKopf(f)}.`);
-      if (has(f.besonderheiten)) a.push(`Besonderheiten: ${slot(f.besonderheiten)}.`);
-      if (has(f.fluchtrichtung)) a.push(`Fluchtrichtung: ${slot(f.fluchtrichtung).replace(/^in /, '')}.`);
-    } else if (erw) a.push('Verursacherfahrzeug: bislang nicht bekannt.');
-    if (erw) a.push(erw);
-    B.fz01 = [a.join(' '), x.hinweise ? alleBeschr(d, 'fz') : ''].filter(Boolean).join('\n');
-    if (x.hinweise) {
-      // Person am Steuer: Eckdaten – darunter die ausführliche Personenbeschreibung
-      const pe = get(d, 'taeter.personen') || {}, n = num(pe.anzahl), p = [];
-      const wer = [{ m: 'männlich', w: 'weiblich', u: 'Geschlecht unklar' }[pe.fahrer], slot(pe.beschreibung)].filter(Boolean).join(', ');
-      if (wer) p.push(`Person am Steuer: ${wer}.`);
-      if (n != null) p.push(`Personen im Fahrzeug: ${n}.`);
-      if (get(d, 'taeter.verhalten.alkohol') === 'ja') p.push('Hinweis: mögliche Beeinflussung durch Alkohol oder Drogen.');
-      B.person = [p.join(' '), alleBeschr(d, 'pb')].filter(Boolean).join('\n');
-    }
+      const FB = beschr(d, 'fzd').map(fzEck), f = Object.assign({}, ...FB.slice().reverse(), ...Object.entries(x.fz01).filter(q => has(q[1]) || q[1] === true).map(([k, v]) => ({ [k]: v })));
+      const anders = FB.filter(v => ['art', 'marke', 'modell', 'farbe', 'kz'].some(k => has(v[k]) && has(f[k]) && str(v[k]).toLowerCase() !== str(f[k]).toLowerCase()));
+      B.fz01 = zeilen(fzBekannt(f) ? zeile('Fluchtfahrzeug', fzStich(f)) : '', zeile('Besonderheiten', f.besonderheiten), zeile('Fluchtrichtung', str(f.fluchtrichtung).replace(/^in (Richtung )?/, '')), ...anders.map(v => zeile('Abweichend beschrieben', fzStich(v))), zeile('Schäden erwartet', erw));
+      // Person am Steuer: Eckdaten; gibt es ausführliche Personenbeschreibungen, stehen sie stattdessen da
+      const pe = get(d, 'taeter.personen') || {}, n = num(pe.anzahl), PBK = root.WPB && root.WPB.core;
+      const PB = PBK ? beschr(d, 'pbd').map(b => [cap(String((PBK.formen(b, 'verkehr') || {}).nom || 'Person').replace(/^(der|die|das) /, '')), PBK.kurz(b, 99).replace(/ · /g, ', ')]).filter(q => q[1]) : [];
+      B.person = zeilen(...(PB.length ? PB.map(q => zeile(q[0], q[1])) : [zeile('Am Steuer', { m: 'männlich', w: 'weiblich', u: 'Geschlecht unklar' }[pe.fahrer], str(pe.beschreibung))]), n != null ? `Im Fahrzeug: ${n} ${n === 1 ? 'Person' : 'Personen'}` : '', get(d, 'taeter.verhalten.alkohol') === 'ja' ? 'Hinweis: Alkohol/Drogen möglich' : '');
+    } else if (erw) B.fz01 = zeilen('Fluchtfahrzeug: unbekannt', zeile('Schäden erwartet', erw));
     // Beschädigtes Fahrzeug bzw. beschädigte Sache: Daten, Schäden, Schadenshöhe und ihr Verhältnis zur Wertgrenze
     const u = get(d, 'ub02') || {}, w = num(u.wert), g = num(get(d, 'gesch.schaden'));
-    const mehr = x.weitere.map(e => (e.w.typ === 'sache' ? weitereSache(e) : weiteresFz(e, x)));
+    const mehr = x.weitere.map(e => zeile('Außerdem beschädigt', e.w.typ === 'sache' ? ohneArtikel(e.w.sache) : fzStich(e.w.fz || {}), num(e.w.wert) != null ? `ca. ${euro(e.w.wert)}` : ''));
     const wMehr = x.weitere.map(e => num(e.w.wert)).filter(n => n != null), summe = w != null && wMehr.length ? wMehr.reduce((a, b) => a + b, w) : null;
-    const hoehe = [w != null ? `ca. ${euro(w)} (polizeiliche Schätzung)` : '', g != null ? `ca. ${euro(g)} (Schätzung ${x.g.gen})` : ''].filter(Boolean).join(', ');
-    const grenze = wertgrenzeSatz(summe != null ? [['polizeilichen Schätzung', summe]] : [['polizeilichen Schätzung', w], [`Schätzung ${x.g.gen}`, g]]);
-    const zahlen = [hoehe ? `Schadenshöhe: ${hoehe}.` : '', summe != null ? `Gesamtschaden an fremden Sachen: ca. ${euro(summe)} (polizeiliche Schätzung).` : '', grenze, u.verdeckt === 'ja' ? 'Verdeckte Schäden sind nicht ausgeschlossen.' : ''].filter(Boolean).join(' ');
+    const zahlen = zeilen(zeile('Schadenshöhe', w != null ? `ca. ${euro(w)} (Polizei)` : '', g != null ? `ca. ${euro(g)} (Geschädigtenseite)` : '', summe != null ? `gesamt ca. ${euro(summe)}` : '', u.verdeckt === 'ja' ? 'verdeckte Schäden möglich' : ''),
+      wertgrenzeStich(summe != null ? [['der Polizei', summe]] : [['der Polizei', w], ['der Geschädigtenseite', g]]));
     if (x.istFz) {
-      const teile = arr(u.teile).filter(t => t && has(t.name));
-      if (fzBekannt(x.fz02) || teile.length || hoehe) B.fz02 = [[`Beschädigtes Fahrzeug: ${fzBekannt(x.fz02) ? fzKopf(x.fz02) : PH('Fahrzeugdaten')}.`, teile.length ? 'Schäden:' : ''].filter(Boolean).join(' '), ...teile.map(t => '– ' + partText(t)), ...mehr, zahlen].filter(Boolean).join('\n');
-    } else if (has(u.sache) || has(u.sacheSchaden) || hoehe) {
-      // ohne die Schadenshöhe: Sie steht darunter in einer Zeile mit der Schätzung der geschädigten Person
-      B.fz02 = [sacheText({ ...d, ub02: { ...u, wert: null } }, x), ...mehr, zahlen].filter(Boolean).join('\n');
+      if (fzBekannt(x.fz02) || teile.length || w != null || g != null) B.fz02 = zeilen(zeile('Beschädigt', fzBekannt(x.fz02) ? fzStich(x.fz02) : 'Fahrzeug'), zeile('Schäden', ...teile.map(teilStich)), ...mehr, zahlen);
+    } else if (has(u.sache) || has(u.sacheSchaden) || w != null || g != null) {
+      B.fz02 = zeilen(zeile('Beschädigt', has(u.sache) ? ohneArtikel(u.sache) : 'Sache'), zeile('Schaden', str(u.sacheSchaden).replace(/^(war|waren|wurde|wurden|ist|sind)\s+/i, '')), u.sacheFremdlack === 'ja' ? zeile('Fremdlack', has(u.sacheFarbe) ? ohneArtikel(u.sacheFarbe) : 'vorhanden') : '', ...mehr, zahlen);
     }
     return B;
   }
@@ -2835,16 +2856,9 @@
    */
   function fzVorschlag(d) {
     const K = FZK(); if (!K) return [];
-    return Object.values(get(d, 'fzd') || {}).filter(b => b && typeof b === 'object').map(b => {
-      const v = {}, art = { pkw: 'pkw', transporter: 'transporter', lkw: 'lkw', krad: 'krad', roller: 'roller', rad: 'rad' }[b.art];
-      if (art) v['taeter.fz.art'] = art;
-      if (has(b.marke)) v['taeter.fz.marke'] = str(b.marke);
-      if (has(b.modell)) v['taeter.fz.modell'] = str(b.modell);
-      const farbe = [K.farbeText(b), str(b.farbeX)].filter(Boolean).join(' '); if (farbe) v['taeter.fz.farbe'] = farbe;
-      if (has(b.kz)) { v['taeter.fz.kz'] = str(b.kz).toUpperCase(); if (b.kzTeil) v['taeter.fz.kzFragment'] = true; }
-      const bes = [arr(K.AUFBAU[b.art]).includes(b.aufbau) ? b.aufbau : '', str(b.artX), str(b.bes)].filter(Boolean).join(', '); if (bes) v['taeter.fz.besonderheiten'] = bes;
-      const ri = K.richtText(b.richt); if (ri) v['taeter.fz.fluchtrichtung'] = ri;
-      const z = K.besetzt(b); if (/^[1-4]$/.test(z)) v['taeter.personen.anzahl'] = Number(z);
+    const PFAD = { art: 'taeter.fz.art', marke: 'taeter.fz.marke', modell: 'taeter.fz.modell', farbe: 'taeter.fz.farbe', kz: 'taeter.fz.kz', kzFragment: 'taeter.fz.kzFragment', besonderheiten: 'taeter.fz.besonderheiten', fluchtrichtung: 'taeter.fz.fluchtrichtung', anzahl: 'taeter.personen.anzahl' };
+    return beschr(d, 'fzd').map(b => {
+      const v = Object.fromEntries(Object.entries(fzEck(b)).map(([k, w]) => [PFAD[k], w]));
       const neu = Object.entries(v).some(([k, w]) => JSON.stringify(get(d, k) ?? null) !== JSON.stringify(w));
       return neu ? [has(b.von) ? `Von ${str(b.von)} übernehmen` : 'Aus der Fahrzeugbeschreibung übernehmen', v, K.kurz(b, 4), { toast: 'Übernommen – kurz prüfen' }] : null;
     }).filter(Boolean);
@@ -2862,6 +2876,7 @@
       if (er.halterErgebnis === 'passtnicht') o.push('Kennzeichen und Beschreibung abgleichen – das zugelassene Fahrzeug passt nicht (Ablesefehler? Kennzeichenmissbrauch?).');
       if (er.anschrift === 'spaeter' || (['treffer', 'passt'].includes(er.halterErgebnis) && !has(er.anschrift))) o.push('Unverzüglich Ermittlungen an der Halteranschrift: Fahrzeug in Augenschein nehmen, Schäden vergleichen, Fahrzeugführer ermitteln (DA 3.1).');
       if (er.anschrift === 'ja' && er.durch === 'zuarbeit') o.push('Zuarbeit der anderen Besatzung zu den Ermittlungen an der Halteranschrift zum Vorgang nehmen.');
+      if (!x.ermittelt && fzBekannt(x.fz01) && !erwartetWo(d)) o.push('Auf der Skizze markieren, wo das flüchtige Fahrzeug beschädigt sein soll (Seite „Das flüchtige Fahrzeug“) – für Fahndung und Weitergabe.');
     }
     if (m.kameraErgebnis === 'vorhanden' || m.kameraErgebnis === 'angefragt') o.push('Videoaufzeichnungen sichern – Speicherfristen beachten.');
     if (m.kamera !== 'ja') o.push('Unfallörtlichkeit auf Kameraüberwachung prüfen (Firmen, Tankstellen, Haltestellen, Dashcams).');
