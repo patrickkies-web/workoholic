@@ -31,6 +31,15 @@
   const EINS = ['', 'ein', 'zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben', 'acht', 'neun', 'zehn', 'elf', 'zwölf'];
   const numWord = (n, fem = false) => { n = Math.round(Number(n) || 0); if (n === 1) return fem ? 'eine' : 'ein'; return EINS[n] || String(n); };
   const euro = v => { const n = num(v); if (n == null) return ''; return n.toLocaleString('de-DE', { maximumFractionDigits: 0 }) + ' €'; };
+  /**
+   * Ab diesem Betrag (€) gilt ein Fremdschaden als „bedeutend“ (§ 69 Abs. 2 Nr. 3 StGB, ebenso § 142 Abs. 4 StGB). Das Gesetz
+   * nennt keinen Betrag, die Gerichte setzen ihn je nach Bezirk zwischen 1.500 und 2.500 € an. Hier gilt die Linie des
+   * LG Bielefeld (Beschl. v. 02.02.2024 – 10 Qs 51/24: 1.800 €; zuvor 1.500 €), zu dem der Kreis Gütersloh gehört; das
+   * OLG Hamm verlangt „jedenfalls nicht unter 1.500 €“ (Beschl. v. 05.04.2022 – 5 RVs 31/22). Die früheren 1.300 € sind überholt.
+   * Ändert die Kammer ihre Linie oder gilt ein anderer Bezirk: nur diese zwei Zeilen anpassen.
+   */
+  const WERTGRENZE = 1800;
+  const WERTGRENZE_QUELLE = 'LG Bielefeld';
   function joinList(list, word = 'und') {
     const a = list.filter(Boolean);
     if (!a.length) return '';
@@ -562,8 +571,15 @@
   ];
   const bemerkenAus = t => (has(t) ? BEM_WORT.filter(([, re]) => re.test(str(t))).map(([k]) => k) : []);
   const bemChip = k => (BEM[k] && BEM[k].c) || '';
+  /** Wo am flüchtigen Fahrzeug Schäden zu erwarten sind (zum Antippen): [Schlüssel, Chip, im Text]. */
+  const ERWARTET = [
+    ['front', 'Front', 'an der Front'], ['vl', 'Vorne links', 'vorne links'], ['vr', 'Vorne rechts', 'vorne rechts'],
+    ['sl', 'Linke Seite', 'an der linken Seite'], ['sr', 'Rechte Seite', 'an der rechten Seite'],
+    ['spl', 'Spiegel links', 'am linken Außenspiegel'], ['spr', 'Spiegel rechts', 'am rechten Außenspiegel'],
+    ['hl', 'Hinten links', 'hinten links'], ['hr', 'Hinten rechts', 'hinten rechts'], ['heck', 'Heck', 'am Heck']
+  ];
 
-  root.WVUF_CORE = { get, str, has, num, cap, low, arr, endDot, quote, numWord, euro, joinList, fmtDate, fmtTime, when, period, PH, person, crewText, vehicle, vehicleG, FZ_ART, KAROSSERIE, SCHADEN, VERLAUF, MATERIAL, partAt, partText, slot, sent, VERH, verhOpt, verhNorm, verhText, verhFelder, verhSchnellwahl, lichtVorschlag, BEMERKEN, BEM, BEM_GRUPPE, bemerkenAus, bemChip };
+  root.WVUF_CORE = { get, str, has, num, cap, low, arr, endDot, quote, numWord, euro, joinList, fmtDate, fmtTime, when, period, PH, person, crewText, vehicle, vehicleG, FZ_ART, KAROSSERIE, SCHADEN, VERLAUF, MATERIAL, partAt, partText, slot, sent, VERH, verhOpt, verhNorm, verhText, verhFelder, verhSchnellwahl, lichtVorschlag, BEMERKEN, BEM, BEM_GRUPPE, bemerkenAus, bemChip, ERWARTET, WERTGRENZE, WERTGRENZE_QUELLE };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* ======================= Fragenkatalog ======================= */
@@ -659,6 +675,13 @@
   /** Beschreibungen aus den Zusatzbausteinen des Vorgangs (Stand in data.pbd / data.fzd) als Auswahl [Kennung, Beschriftung]. */
   const beschrLabel = (b, feld) => { const M = feld === 'fz' ? root.WFZ : root.WPB; let k = ''; try { k = M && M.core ? M.core.kurz(b, 3) : ''; } catch (e) { k = ''; } return [b && has(b.von) ? 'von ' + C.str(b.von) : '', k].filter(Boolean).join(' · ') || (feld === 'fz' ? 'Fahrzeugbeschreibung' : 'Personenbeschreibung'); };
   const beschrOpt = (d, feld) => Object.entries(get(d, feld === 'fz' ? 'fzd' : 'pbd') || {}).map(([id, b]) => [id, beschrLabel(b, feld)]);
+  /**
+   * Zum Weitergeben (Fahndung, Kollegen, andere Vordrucke): die Bausteine des Falls zum Ankreuzen, darunter der Text zum
+   * Kopieren – siehe weiterTeile() / weitergabe() im Textteil. Unter meta.weiterOhne steht, was abgewählt ist.
+   */
+  const weiterFeld = { t: 'weiter', ohne: 'meta.weiterOhne', teile: 'weiterTeile', fn: 'weitergabe', l: 'Zum Weitergeben', h: 'Ankreuzen, was in den Text soll – dann kopieren. Der Wortlaut folgt dem Bericht; Fehlendes steht in [eckigen Klammern].' };
+  /** Ist das flüchtige Fahrzeug schon ausführlich beschrieben (Zusatzbaustein), kommt es von dort mit einem Tipp hierher – nicht zweimal eintippen. */
+  const fzAusBeschr = { t: 'preset', l: 'Schon ausführlich beschrieben?', o: d => (root.WVUF ? root.WVUF.fzVorschlag(d) : []) };
   /** Hat die Person zu einer übernommenen Personenbeschreibung die Wahllichtbildvorlage beantwortet? Dann steht es dort. */
   const pbWlv = (d, pb) => arr(pb).some(id => { const b = (get(d, 'pbd') || {})[id]; return b && b.wlv; });
   /**
@@ -873,13 +896,14 @@
     {
       id: 'abschluss02', phase: 'Schaden', title: 'Schadenshöhe & Verbleib', lead: 'Zahlen, Altschäden und ob noch mehr beschädigt wurde', gen: d => (istFahrzeug(d) ? ['2.3'] : ['2.5']),
       fields: [
-        { k: 'ub02.wert', t: 'euro', l: 'Geschätzte Schadenshöhe (€)', q: [300, 500, 1000, 1500, 2500, 5000], step: 100, min: 0, h: 'Ab ca. 1.300 € gilt ein Schaden als bedeutend.' },
+        { k: 'ub02.wert', t: 'euro', l: 'Geschätzte Schadenshöhe (€)', q: [300, 500, 1000, 1500, 2500, 5000], step: 100, min: 0, h: `Ab ca. ${C.euro(C.WERTGRENZE)} gilt ein Schaden als bedeutend (${C.WERTGRENZE_QUELLE}; je nach Gericht 1.500 bis 2.500 €).` },
         { k: 'ub02.verdeckt', t: 'yn', l: 'Hinweis auf mögliche verdeckte Schäden aufnehmen?', h: '„Aufgrund der festgestellten äußeren Beschädigungen können verdeckte Schäden … nicht ausgeschlossen werden.“', when: istFahrzeug },
         { k: 'ub02.fahrbereit', t: 'yn', l: 'Fahrzeug fahrbereit und verkehrssicher?', w: 'half', when: istFahrzeug },
         { k: 'ub02.verbleib', t: 'choice', l: 'Verbleib des Fahrzeugs', o: [['vorort', 'verblieb vor Ort'], ['gefahren', 'weitergenutzt'], ['abgeschleppt', 'abgeschleppt']], when: istFahrzeug },
         { k: 'ub02.altschaden', t: 'choice', l: 'Altschäden am Fahrzeug insgesamt?', o: [['nein', 'keine erkennbar'], ['ja', 'ja, abgrenzbar'], ['unklar', 'nicht sicher abgrenzbar']], when: istFahrzeug },
         { k: 'ub02.altschadenText', t: 'text', l: 'Welche Altschäden?', pre: d => (get(d, 'ub02.altschaden') === 'ja' ? 'Als Altschäden erkennbar waren' : 'Als mögliche Altschäden in Betracht kommen'), ph: 'ältere, korrodierte Kratzer an der Heckschürze rechts', when: d => ['ja', 'unklar'].includes(get(d, 'ub02.altschaden')) },
-        { k: 'ub02.weitere', t: 'yn', l: 'Wurden weitere Fahrzeuge oder Sachen beschädigt?', h: 'z. B. ein daneben geparktes Fahrzeug mit korrespondierendem Schaden' }
+        { k: 'ub02.weitere', t: 'yn', l: 'Wurden weitere Fahrzeuge oder Sachen beschädigt?', h: 'z. B. ein daneben geparktes Fahrzeug mit korrespondierendem Schaden' },
+        weiterFeld
       ]
     },
     {
@@ -984,9 +1008,12 @@
     {
       id: 'taeterfz', phase: 'Verursacher', title: 'Verursacherfahrzeug (UB 01)', lead: 'Was ist über das flüchtige Fahrzeug bekannt?', gen: ['4.1'], when: hinweise,
       fields: [
+        fzAusBeschr,
         { k: 'taeter.fz', t: 'vehicle', l: 'Flüchtiges Fahrzeug', fragment: true },
         { k: 'taeter.fz.besonderheiten', t: 'text', l: 'Besonderheiten', pre: 'Besonderheiten am Fahrzeug:', ph: 'Fahrradträger am Heck, Aufschrift „Muster GmbH“ auf der Heckscheibe' },
-        { k: 'taeter.fz.fluchtrichtung', t: 'text', l: 'Fluchtrichtung', pre: 'Das Fahrzeug entfernte sich', ph: 'in Richtung Innenstadt', sugg: [['Richtung …', 'in Richtung '], ['unbekannt', 'in unbekannte Richtung']] }
+        { k: 'taeter.fz.fluchtrichtung', t: 'text', l: 'Fluchtrichtung', pre: 'Das Fahrzeug entfernte sich', ph: 'in Richtung Innenstadt', sugg: [['Richtung …', 'in Richtung '], ['unbekannt', 'in unbekannte Richtung']] },
+        { k: 'taeter.fz.schadenWo', t: 'multi', l: 'Wo sind am flüchtigen Fahrzeug Schäden zu erwarten? (optional)', h: 'Für Fahndung und Weitergabe. Höhe und Fremdlack kommen aus dem Schadensbild dazu.', o: C.ERWARTET.map(z => [z[0], z[1]]) },
+        weiterFeld
       ]
     },
     {
@@ -1007,7 +1034,8 @@
         { k: 'taeter.verhalten.geraeusch', t: 'yn', l: d => 'War der Anstoß so deutlich, dass ' + fahrerKl(d) + ' ihn bemerken musste?', o: JNU },
         { k: 'taeter.verhalten.tempo', t: 'number', l: 'Geschätzte Geschwindigkeit (km/h)', q: [5, 10, 20, 30, 50], w: 'half', min: 0, max: 200, step: 5 },
         { k: 'taeter.verhalten.alkohol', t: 'yn', l: 'Anzeichen für Alkohol- oder Drogeneinfluss?', o: JNU, w: 'half' },
-        { k: 'taeter.verhalten.alkoholText', t: 'text', l: 'Woran bemerkt?', pre: 'Dies zeigte sich an', ph: 'einem unsicheren Gang und einer verwaschenen Aussprache', join: ' und ', sugg: [['unsicherer Gang', 'einem unsicheren Gang'], ['Aussprache', 'einer verwaschenen Aussprache'], ['Alkoholgeruch', 'deutlichem Alkoholgeruch']], when: d => get(d, 'taeter.verhalten.alkohol') === 'ja' }
+        { k: 'taeter.verhalten.alkoholText', t: 'text', l: 'Woran bemerkt?', pre: 'Dies zeigte sich an', ph: 'einem unsicheren Gang und einer verwaschenen Aussprache', join: ' und ', sugg: [['unsicherer Gang', 'einem unsicheren Gang'], ['Aussprache', 'einer verwaschenen Aussprache'], ['Alkoholgeruch', 'deutlichem Alkoholgeruch']], when: d => get(d, 'taeter.verhalten.alkohol') === 'ja' },
+        weiterFeld
       ]
     },
     {
@@ -1017,7 +1045,8 @@
         { k: 'taeter.ermittlung.fahndungArt', t: 'multi', l: 'Art', o: [['nah', 'Nahbereichsfahndung'], ['funk', 'Funkfahndung über die Leitstelle'], ['sach', 'Sachfahndung (INPOL)']], when: d => get(d, 'taeter.ermittlung.fahndung') === 'ja' },
         { k: 'taeter.ermittlung.halterabfrage', t: 'yn', l: 'Halterabfrage zum Kennzeichen durchgeführt?', when: d => has(get(d, 'taeter.fz.kz')) },
         { k: 'taeter.ermittlung.halterErgebnis', t: 'choice', l: 'Ergebnis', o: [['treffer', 'Halter ermittelt'], ['passt', 'Halter ermittelt, Fahrzeug passt zur Beschreibung'], ['passtnicht', 'Fahrzeug passt nicht zur Beschreibung'], ['kein', 'Kein Treffer / Fragment zu unvollständig']], when: d => get(d, 'taeter.ermittlung.halterabfrage') === 'ja' },
-        { k: 'taeter.ermittlung.text', t: 'area', l: 'Weitere Ermittlungen (optional, ganze Sätze, Präteritum)', ph: 'Die Nahbereichsfahndung im Umkreis von ca. 2 km verlief ergebnislos.', rows: 2 }
+        { k: 'taeter.ermittlung.text', t: 'area', l: 'Weitere Ermittlungen (optional, ganze Sätze, Präteritum)', ph: 'Die Nahbereichsfahndung im Umkreis von ca. 2 km verlief ergebnislos.', rows: 2 },
+        weiterFeld
       ]
     },
     /* ---------- Halteranschrift: im Anschluss an die Aufnahme – selbst oder durch eine andere Besatzung ---------- */
@@ -1088,7 +1117,7 @@
         { k: 'taeter.person.blutprobeVon', t: 'crewpick', l: 'Angeordnet durch', w: 'half', when: d => alk(d) && get(d, 'taeter.person.blutprobe') === 'ja' },
         { k: 'taeter.person.blutprobeZeit', t: 'time', l: 'Entnahmezeit', w: 'half', q: 'jetzt', when: d => alk(d) && get(d, 'taeter.person.blutprobe') === 'ja' },
         { k: 'taeter.person.weiterfahrt', t: 'yn', l: 'Weiterfahrt untersagt?', w: 'half', when: alk },
-        { k: 'taeter.person.fsMassnahme', t: 'choice', l: 'Was geschah mit dem Führerschein?', h: d => 'DA 2.2: Sicherstellung (freiwillige Herausgabe) und Beschlagnahme klar trennen. Eine Beschlagnahme muss binnen drei Tagen über die StA richterlich bestätigt werden; den Führerschein beim Vorgang belassen und mit ihm unverzüglich der StA übersenden.' + (wert(d) >= 1300 ? ' Bedeutender Schaden: Entziehung nach § 69 Abs. 2 Nr. 3 StGB kommt in Betracht.' : ''), o: [['keine', 'belassen'], ['sichergestellt', 'sichergestellt (freiwillig)'], ['beschlagnahmt', 'beschlagnahmt']], when: d => get(d, 'taeter.person.fs') === 'ja' && (alk(d) || wert(d) >= 1300) },
+        { k: 'taeter.person.fsMassnahme', t: 'choice', l: 'Was geschah mit dem Führerschein?', h: d => 'DA 2.2: Sicherstellung (freiwillige Herausgabe) und Beschlagnahme klar trennen. Eine Beschlagnahme muss binnen drei Tagen über die StA richterlich bestätigt werden; den Führerschein beim Vorgang belassen und mit ihm unverzüglich der StA übersenden.' + (wert(d) >= C.WERTGRENZE ? ' Bedeutender Schaden: Entziehung nach § 69 Abs. 2 Nr. 3 StGB kommt in Betracht.' : ''), o: [['keine', 'belassen'], ['sichergestellt', 'sichergestellt (freiwillig)'], ['beschlagnahmt', 'beschlagnahmt']], when: d => get(d, 'taeter.person.fs') === 'ja' && (alk(d) || wert(d) >= C.WERTGRENZE) },
         { k: 'taeter.person.fsVon', t: 'crewpick', l: 'Angeordnet durch', w: 'half', when: d => get(d, 'taeter.person.fs') === 'ja' && ['sichergestellt', 'beschlagnahmt'].includes(get(d, 'taeter.person.fsMassnahme')) },
         { k: 'taeter.person.ausland', t: 'yn', l: 'Kein fester Wohnsitz im Inland?', h: 'Dann kommt eine Sicherheitsleistung nach § 132 StPO in Betracht (Vordruck NW 2f).', w: 'half' },
         { k: 'taeter.person.sicherheit', t: 'choice', l: 'Sicherheitsleistung', w: 'half', o: [['erhoben', 'erhoben'], ['nein', 'nicht erhoben']], when: d => get(d, 'taeter.person.ausland') === 'ja' },
@@ -1271,18 +1300,18 @@
     {
       id: 'vo_flucht', phase: 'Eilt', luft: true, gen: ['deutung'], when: hinweise, title: 'Das flüchtige Fahrzeug',
       lead: 'Für die Fahndung: Was ist bekannt – auch Teile des Kennzeichens?',
-      fields: [F('taeter.fz', { when: null }), F('taeter.fz.fluchtrichtung'), F('taeter.fz.besonderheiten', { l: 'Besonderheiten (optional)' })]
+      fields: [fzAusBeschr, F('taeter.fz', { when: null }), F('taeter.fz.fluchtrichtung'), F('taeter.fz.besonderheiten', { l: 'Besonderheiten (optional)' }), F('taeter.fz.schadenWo'), weiterFeld]
     },
     {
       id: 'vo_fahndung', phase: 'Eilt', luft: true, auto: autoAn, gen: ['mass'], when: hinweise,
       title: d => (has(get(d, 'taeter.fz.kz')) ? 'Fahndung und Halterabfrage' : 'Fahndung'),
       lead: d => (has(get(d, 'taeter.fz.kz')) ? `Kennzeichen ${S(get(d, 'taeter.fz.kz')).toUpperCase()} – die Halterabfrage gleich mit.` : 'Nahbereich oder Funkfahndung über die Leitstelle?'),
-      fields: [F('taeter.ermittlung.fahndung'), F('taeter.ermittlung.fahndungArt'), F('taeter.ermittlung.halterabfrage'), F('taeter.ermittlung.halterErgebnis')]
+      fields: [F('taeter.ermittlung.fahndung'), F('taeter.ermittlung.fahndungArt'), F('taeter.ermittlung.halterabfrage'), F('taeter.ermittlung.halterErgebnis'), weiterFeld]
     },
     {
       id: 'vo_beschreibung', phase: 'Eilt', luft: true, gen: ['deutung'], when: hinweise, title: 'Wer saß am Steuer?',
       lead: 'Die Eckdaten für die Fahndung. Ausführlich beschreiben – mit Wahllichtbildvorlage – geht hier oder gleich bei der Zeugin, die beschreibt.',
-      fields: [F('taeter.personen.anzahl'), F('taeter.personen.fahrer'), beschrVo, F('taeter.personen.beschreibung'), F('taeter.personen.wiedererkennen')]
+      fields: [F('taeter.personen.anzahl'), F('taeter.personen.fahrer'), beschrVo, F('taeter.personen.beschreibung'), F('taeter.personen.wiedererkennen'), weiterFeld]
     },
 
     /* ---------- Zeugen: Person, Standort, Belehrung, Aussage, gezielte Fragen – bevor sie gehen ---------- */
@@ -1482,7 +1511,7 @@
     },
     {
       id: 'vo_hoehe', phase: 'Fahrzeug', luft: true, gen: ['fz', 'ub'], title: 'Wie hoch ist der Schaden?', lead: d => `Zwei Zahlen: die Schätzung ${werG(d)} und deine eigene.`,
-      fields: [F('gesch.schaden', { l: d => `Schätzung ${werG(d)} (€)` }), F('ub02.wert', { l: 'Deine Schätzung (€)' }), F('ub02.verdeckt')]
+      fields: [F('gesch.schaden', { l: d => `Schätzung ${werG(d)} (€)` }), F('ub02.wert', { l: 'Deine Schätzung (€)' }), F('ub02.verdeckt'), weiterFeld]
     },
     {
       id: 'vo_alt', phase: 'Fahrzeug', luft: true, auto: autoAn, gen: ['fz'], title: 'Siehst du Altschäden am Fahrzeug?',
@@ -2335,6 +2364,7 @@
       out.push(`${s1}: Danach handelt es sich bei dem flüchtigen Fahrzeug um ${vehicle(f, 'akk', true, true)}${fr ? `, ${rel} sich anschließend ${fr} entfernte` : ''}.`);
     } else out.push(`${s1}.${fr ? ` Das Fahrzeug entfernte sich ${fr}.` : ''}`);
     if (has(f.besonderheiten)) out.push(`Besonderheiten am Fahrzeug: ${slot(f.besonderheiten)}.`);
+    if (erwartetWo(d)) out.push(`Am Verursacherfahrzeug sind Schäden ${erwartetWo(d)} zu erwarten.`);
     const pe = t.personen || {}, n = num(pe.anzahl);
     const fa = { m: 'ein Mann', w: 'eine Frau', u: 'eine Person, deren Geschlecht nicht sicher angegeben werden konnte' }[pe.fahrer];
     const bs = has(pe.beschreibung) ? `, beschrieben als ${slot(pe.beschreibung)}` : '';
@@ -2669,19 +2699,161 @@
     const x = ctx(d);
     if (!x.hinweise) return '';
     const f = x.fz01, pe = get(d, 'taeter.personen') || {}, v = get(d, 'taeter.verhalten') || {};
-    const teile = arr(get(d, 'ub02.teile')).filter(t => t && has(t.name));
     const s = [`Verkehrsunfallflucht ${zeitPhrase(d)} ${ortKurz(d)}.`];
     s.push(`Gesucht wird ${has(f.art) || has(f.marke) || has(f.kz) ? vehicle(f, 'nom', true, true) : 'ein ' + PH('Fahrzeug')}${has(f.besonderheiten) ? ', Besonderheiten: ' + slot(f.besonderheiten) : ''}.`);
-    if (teile.length) {
-      const h = teile.map(t => [num(t.von), num(t.bis)]).filter(q => q[0] != null || q[1] != null);
-      const hs = h.length ? (() => { const a = Math.min(...h.map(q => Math.min(...q.filter(n => n != null)))), b = Math.max(...h.map(q => Math.max(...q.filter(n => n != null)))); return a === b ? 'in ca. ' + a + ' cm Höhe' : 'in ' + a + ' bis ' + b + ' cm Höhe'; })() : '';
-      const farben = [...new Set(teile.filter(t => t.fremdlack === 'ja' && has(t.farbe)).map(t => cap(str(t.farbe))))];
-      s.push(`Am Verursacherfahrzeug sind frische Schäden${hs ? ' ' + hs : ''} zu erwarten${farben.length ? '; Eigenlack vermutlich ' + joinList(farben, 'bzw.') : ''}.`);
-    }
+    const erw = erwartet(d); if (erw) s.push(erw);
     if (has(pe.beschreibung) || pe.fahrer) s.push(`Am Steuer: ${[{ m: 'männlich', w: 'weiblich', u: 'Geschlecht unklar' }[pe.fahrer], slot(pe.beschreibung)].filter(Boolean).join(', ')}${num(pe.anzahl) != null ? '; Personen im Fahrzeug: ' + num(pe.anzahl) : ''}.`);
     if (has(f.fluchtrichtung)) s.push(`Fluchtrichtung: ${slot(f.fluchtrichtung).replace(/^in /, '')}.`);
     if (v.alkohol === 'ja') s.push('Hinweis: mögliche Beeinflussung durch Alkohol oder Drogen.');
     return s.join(' ');
+  }
+
+  /** Die angetippten Bereiche am Verursacherfahrzeug im Wortlaut: „vorne rechts bzw. am rechten Außenspiegel“. */
+  const erwartetWo = d => joinList(C.ERWARTET.filter(z => arr(get(d, 'taeter.fz.schadenWo')).includes(z[0])).map(z => z[2]), 'bzw.');
+  /**
+   * Was am Verursacherfahrzeug zu erwarten ist: wo (angetippt), in welcher Höhe und mit welchem Eigenlack (beides aus dem
+   * Schadensbild am beschädigten Fahrzeug). '' = dazu ist nichts bekannt.
+   */
+  function erwartet(d) {
+    const teile = arr(get(d, 'ub02.teile')).filter(t => t && has(t.name)), wo = erwartetWo(d);
+    if (!teile.length && !wo) return '';
+    const h = teile.map(t => [num(t.von), num(t.bis)]).filter(q => q[0] != null || q[1] != null);
+    const hs = h.length ? (() => { const a = Math.min(...h.map(q => Math.min(...q.filter(n => n != null)))), b = Math.max(...h.map(q => Math.max(...q.filter(n => n != null)))); return a === b ? 'in ca. ' + a + ' cm Höhe' : 'in ' + a + ' bis ' + b + ' cm Höhe'; })() : '';
+    const farben = [...new Set(teile.filter(t => t.fremdlack === 'ja' && has(t.farbe)).map(t => cap(str(t.farbe))))];
+    return `Am Verursacherfahrzeug sind frische Schäden${wo ? ' ' + wo : ''}${hs ? ' ' + hs : ''} zu erwarten${farben.length ? '; Eigenlack vermutlich ' + joinList(farben, 'bzw.') : ''}.`;
+  }
+
+  /* ---------- Zum Weitergeben: Bausteine zum Ankreuzen (Maske: Feld „weiter“), als Text zum Kopieren ---------- */
+  /** [Schlüssel, Beschriftung] in der Reihenfolge des Textes. */
+  const WEITER = [['lage', 'Unfallzeit und -ort'], ['fz01', 'Verursacherfahrzeug'], ['person', 'Personenbeschreibung'], ['fz02', 'Beschädigtes Fahrzeug']];
+  /** Fahrzeug ohne Artikel, mit allem, was bekannt ist: „Pkw VW Golf (schwarz, amtl. Kennzeichen GT-AB 123)“. */
+  const fzKopf = fz => vehicle(fz, 'nom', true).split(' ').slice(1).join(' ');
+  const fzBekannt = fz => !!fz && ['art', 'marke', 'modell', 'farbe', 'kz'].some(k => has(fz[k]));
+  /**
+   * Alle Beschreibungen eines Zusatzbausteins ('pb' | 'fz') als Text – gleich, bei wem sie im Bericht stehen, und ohne den
+   * Namen der Person, die beschrieben hat: Der Text geht aus dem Haus.
+   */
+  function alleBeschr(d, feld) {
+    const M = BESCHR.find(b => b[0] === feld), core = M && M[2](); if (!core) return '';
+    const L = Object.values(get(d, M[1]) || {}).filter(b => b && typeof b === 'object').map(b => ({ ...b, von: '' })), o = { art: 'verkehr' };
+    const T = L.map(b => core.text(b, o)).filter(Boolean);
+    const ein = T.length && typeof core.einleitung === 'function' ? core.einleitung(L, o) : '';
+    return absatz(T.length && ein ? [`${ein}\n${T[0]}`, ...T.slice(1)] : T);
+  }
+  /**
+   * Schadenshöhe gegen die Wertgrenze des bedeutenden Schadens: [[wessen Schätzung, Betrag]] → ein Satz. Liegen die
+   * Schätzungen auf verschiedenen Seiten der Grenze, steht beides da – entscheiden muss die Sachbearbeitung.
+   */
+  function wertgrenzeSatz(S) {
+    S = S.filter(q => q[1] != null); if (!S.length) return '';
+    const G = `(§ 69 Abs. 2 Nr. 3 StGB; ${C.WERTGRENZE_QUELLE}: ab ${euro(C.WERTGRENZE)})`, ueber = S.filter(q => q[1] >= C.WERTGRENZE);
+    if (ueber.length === S.length) return `Damit ist die Wertgrenze für einen bedeutenden Schaden erreicht ${G}.`;
+    if (!ueber.length) return `Damit liegt der Schaden unter der Wertgrenze für einen bedeutenden Schaden ${G}.`;
+    return `Die Wertgrenze für einen bedeutenden Schaden ${G} ist nur nach der ${ueber[0][0]} erreicht.`;
+  }
+  /** Die Bausteine als Texte: { lage, fz01, person, fz02 } – leer, wozu noch nichts erfasst ist. */
+  function weiterBau(d) {
+    const x = ctx(d), B = {};
+    // Unfallzeit und -ort
+    const z = get(d, 'zeit') || {}, o = get(d, 'ort') || {};
+    if (has(z.art) || has(o.strasse) || has(stadt(o))) B.lage = `Verkehrsunfallflucht ${zeitPhrase(d)} ${ortKurz(d)}.`;
+    // Verursacherfahrzeug: Eckdaten, Besonderheiten, Fluchtrichtung, zu erwartende Schäden – darunter die ausführliche
+    // Beschreibung. Auch ohne Hinweise steht fest, was am Fahrzeug zu erwarten ist (Höhe, Eigenlack) – das hilft beim Suchen.
+    const f = x.fz01, a = [], erw = erwartet(d);
+    if (x.hinweise) {
+      if (fzBekannt(f)) a.push(`Verursacherfahrzeug: ${fzKopf(f)}.`);
+      if (has(f.besonderheiten)) a.push(`Besonderheiten: ${slot(f.besonderheiten)}.`);
+      if (has(f.fluchtrichtung)) a.push(`Fluchtrichtung: ${slot(f.fluchtrichtung).replace(/^in /, '')}.`);
+    } else if (erw) a.push('Verursacherfahrzeug: bislang nicht bekannt.');
+    if (erw) a.push(erw);
+    B.fz01 = [a.join(' '), x.hinweise ? alleBeschr(d, 'fz') : ''].filter(Boolean).join('\n');
+    if (x.hinweise) {
+      // Person am Steuer: Eckdaten – darunter die ausführliche Personenbeschreibung
+      const pe = get(d, 'taeter.personen') || {}, n = num(pe.anzahl), p = [];
+      const wer = [{ m: 'männlich', w: 'weiblich', u: 'Geschlecht unklar' }[pe.fahrer], slot(pe.beschreibung)].filter(Boolean).join(', ');
+      if (wer) p.push(`Person am Steuer: ${wer}.`);
+      if (n != null) p.push(`Personen im Fahrzeug: ${n}.`);
+      if (get(d, 'taeter.verhalten.alkohol') === 'ja') p.push('Hinweis: mögliche Beeinflussung durch Alkohol oder Drogen.');
+      B.person = [p.join(' '), alleBeschr(d, 'pb')].filter(Boolean).join('\n');
+    }
+    // Beschädigtes Fahrzeug bzw. beschädigte Sache: Daten, Schäden, Schadenshöhe und ihr Verhältnis zur Wertgrenze
+    const u = get(d, 'ub02') || {}, w = num(u.wert), g = num(get(d, 'gesch.schaden'));
+    const mehr = x.weitere.map(e => (e.w.typ === 'sache' ? weitereSache(e) : weiteresFz(e, x)));
+    const wMehr = x.weitere.map(e => num(e.w.wert)).filter(n => n != null), summe = w != null && wMehr.length ? wMehr.reduce((a, b) => a + b, w) : null;
+    const hoehe = [w != null ? `ca. ${euro(w)} (polizeiliche Schätzung)` : '', g != null ? `ca. ${euro(g)} (Schätzung ${x.g.gen})` : ''].filter(Boolean).join(', ');
+    const grenze = wertgrenzeSatz(summe != null ? [['polizeilichen Schätzung', summe]] : [['polizeilichen Schätzung', w], [`Schätzung ${x.g.gen}`, g]]);
+    const zahlen = [hoehe ? `Schadenshöhe: ${hoehe}.` : '', summe != null ? `Gesamtschaden an fremden Sachen: ca. ${euro(summe)} (polizeiliche Schätzung).` : '', grenze, u.verdeckt === 'ja' ? 'Verdeckte Schäden sind nicht ausgeschlossen.' : ''].filter(Boolean).join(' ');
+    if (x.istFz) {
+      const teile = arr(u.teile).filter(t => t && has(t.name));
+      if (fzBekannt(x.fz02) || teile.length || hoehe) B.fz02 = [[`Beschädigtes Fahrzeug: ${fzBekannt(x.fz02) ? fzKopf(x.fz02) : PH('Fahrzeugdaten')}.`, teile.length ? 'Schäden:' : ''].filter(Boolean).join(' '), ...teile.map(t => '– ' + partText(t)), ...mehr, zahlen].filter(Boolean).join('\n');
+    } else if (has(u.sache) || has(u.sacheSchaden) || hoehe) {
+      // ohne die Schadenshöhe: Sie steht darunter in einer Zeile mit der Schätzung der geschädigten Person
+      B.fz02 = [sacheText({ ...d, ub02: { ...u, wert: null } }, x), ...mehr, zahlen].filter(Boolean).join('\n');
+    }
+    return B;
+  }
+  /** Was zur Auswahl steht: [[Schlüssel, Beschriftung]] – nur Bausteine, zu denen schon etwas erfasst ist. */
+  function weiterTeile(d) {
+    const B = weiterBau(d), sache = get(d, 'ub02.typ') === 'sache';
+    return WEITER.filter(([k]) => has(B[k])).map(([k, l]) => [k, k === 'fz02' && sache ? 'Beschädigte Sache' : l]);
+  }
+  /** Der Text zum Kopieren: die angekreuzten Bausteine untereinander (meta.weiterOhne = was abgewählt ist). */
+  function weitergabe(d) {
+    const B = weiterBau(d), ohne = arr(get(d, 'meta.weiterOhne'));
+    return WEITER.filter(([k]) => !ohne.includes(k) && has(B[k])).map(([k]) => B[k]).join('\n\n');
+  }
+
+  /* ---------- Flüchtiges Fahrzeug nur einmal eintippen: Eckdaten ↔ ausführliche Fahrzeugbeschreibung ---------- */
+  const FZK = () => (root.WFZ && root.WFZ.core) || null;
+  /**
+   * Was eine neue Beschreibung im Zusatzbaustein gleich mitbekommt, wenn sie aus „Ausführlich beschreiben“ heraus angelegt
+   * wird (writer.js zusatzAuf): bei der Fahrzeugbeschreibung die Eckdaten des flüchtigen Fahrzeugs, bei der
+   * Personenbeschreibung das Geschlecht der Person am Steuer. null = nichts bekannt.
+   */
+  function zusatzVor(type, d) {
+    const f = get(d, 'taeter.fz') || {}, pe = get(d, 'taeter.personen') || {};
+    if (type === 'pb') return pe.fahrer === 'm' || pe.fahrer === 'w' ? { g: pe.fahrer } : null;
+    const K = FZK(); if (type !== 'fz' || !K) return null;
+    const b = {}, art = { pkw: 'pkw', transporter: 'transporter', lkw: 'lkw', krad: 'krad', roller: 'roller', rad: 'rad', pedelec: 'rad' }[f.art];
+    if (art) b.art = art;
+    if (f.art === 'pedelec') b.aufbau = 'E-Bike';
+    const artX = { bus: 'Bus', anhaenger: 'Anhänger', wohnmobil: 'Wohnmobil' }[f.art]; if (artX) b.artX = artX;
+    // Farbe: „dunkelblau metallic“ → Ton, Farbe und Zusatz, wie die Fahrzeugbeschreibung sie führt
+    const fa = str(f.farbe).toLowerCase().replace(/\s+/g, ' ');
+    if (fa) {
+      const [w1, ...rest] = fa.split(' '), ton = K.TON.map(t => t[0]).find(t => w1.startsWith(t) && K.FARBE.includes(w1.slice(t.length)));
+      if (K.FARBE.includes(w1)) b.farbe = w1; else if (ton) { b.ton = ton; b.farbe = w1.slice(ton.length); }
+      if (b.farbe) { if (rest.length) b.farbeX = rest.join(' '); } else b.farbeX = str(f.farbe);
+    }
+    if (has(f.marke)) b.marke = str(f.marke);
+    if (has(f.modell)) b.modell = str(f.modell);
+    if (has(f.kz)) { b.kz = str(f.kz).toUpperCase(); if (f.kzFragment) b.kzTeil = true; }
+    if (has(f.besonderheiten)) b.bes = str(f.besonderheiten);
+    if (has(f.fluchtrichtung)) b.richt = str(f.fluchtrichtung);
+    const n = num(pe.anzahl); if (n != null && n >= 1) b.zahl = n <= 4 ? String(Math.round(n)) : 'm';
+    return Object.keys(b).length ? b : null;
+  }
+  /**
+   * Der umgekehrte Weg: Ist das Fahrzeug schon ausführlich beschrieben, kommen die Eckdaten von dort mit einem Tipp in
+   * „Das flüchtige Fahrzeug“ – als Schnellwahl [[Beschriftung, { Pfad: Wert }, Kurzfassung, …]]. Übernommen wird nur, was
+   * dort steht; was hier schon eingetragen ist und dort fehlt, bleibt. Stimmt schon alles überein (etwa weil die
+   * Beschreibung aus diesen Eckdaten entstanden ist), gibt es nichts anzubieten.
+   */
+  function fzVorschlag(d) {
+    const K = FZK(); if (!K) return [];
+    return Object.values(get(d, 'fzd') || {}).filter(b => b && typeof b === 'object').map(b => {
+      const v = {}, art = { pkw: 'pkw', transporter: 'transporter', lkw: 'lkw', krad: 'krad', roller: 'roller', rad: 'rad' }[b.art];
+      if (art) v['taeter.fz.art'] = art;
+      if (has(b.marke)) v['taeter.fz.marke'] = str(b.marke);
+      if (has(b.modell)) v['taeter.fz.modell'] = str(b.modell);
+      const farbe = [K.farbeText(b), str(b.farbeX)].filter(Boolean).join(' '); if (farbe) v['taeter.fz.farbe'] = farbe;
+      if (has(b.kz)) { v['taeter.fz.kz'] = str(b.kz).toUpperCase(); if (b.kzTeil) v['taeter.fz.kzFragment'] = true; }
+      const bes = [arr(K.AUFBAU[b.art]).includes(b.aufbau) ? b.aufbau : '', str(b.artX), str(b.bes)].filter(Boolean).join(', '); if (bes) v['taeter.fz.besonderheiten'] = bes;
+      const ri = K.richtText(b.richt); if (ri) v['taeter.fz.fluchtrichtung'] = ri;
+      const z = K.besetzt(b); if (/^[1-4]$/.test(z)) v['taeter.personen.anzahl'] = Number(z);
+      const neu = Object.entries(v).some(([k, w]) => JSON.stringify(get(d, k) ?? null) !== JSON.stringify(w));
+      return neu ? [has(b.von) ? `Von ${str(b.von)} übernehmen` : 'Aus der Fahrzeugbeschreibung übernehmen', v, K.kurz(b, 4), { toast: 'Übernommen – kurz prüfen' }] : null;
+    }).filter(Boolean);
   }
 
   /* ---------- Offene Punkte (Checkliste aus den Antworten) ---------- */
@@ -2716,18 +2888,18 @@
     // Spuren
     if (s.spurfix !== 'ja' && x.istFz) o.push('Spurensicherungsfolie an den Berührungspunkten aufbringen (auch bei Regen sinnvoll), nummerieren und fotografieren.');
     if (s.lackprobe !== 'ja' && arr(get(d, 'ub02.teile')).some(p => p && p.fremdlack === 'ja')) o.push('Fremdlack gesondert sichern (Schneiden oder Ausheben, Pergamintüte) – nur so ist eine LKA-Materialuntersuchung möglich.');
-    if (w != null && w >= 1300) o.push('Bedeutender Schaden (ab ca. 1.300 €): Lacksplitter bzw. -anriebe für eine Materialuntersuchung beim LKA vorhalten.');
+    if (w != null && w >= C.WERTGRENZE) o.push(`Bedeutender Schaden (ab ca. ${euro(C.WERTGRENZE)}): Lacksplitter bzw. -anriebe für eine Materialuntersuchung beim LKA vorhalten.`);
     // Beschuldigte/r
     if (x.ermittelt) {
       if (er.weg === 'selbst') {
         if (x.fahrend) o.push('Selbstmeldung: Tätige Reue (§ 142 Abs. 4 StGB) scheidet aus – der Unfall geschah im fließenden Verkehr. Zeitpunkt der Meldung trotzdem festhalten.');
-        else if (w != null && w >= 1300) o.push('Selbstmeldung: Tätige Reue (§ 142 Abs. 4 StGB) scheidet voraussichtlich aus – der Sachschaden gilt ab ca. 1.300 € als bedeutend. Zeitpunkt der Meldung festhalten.');
+        else if (w != null && w >= C.WERTGRENZE) o.push(`Selbstmeldung: Tätige Reue (§ 142 Abs. 4 StGB) scheidet voraussichtlich aus – der Sachschaden gilt ab ca. ${euro(C.WERTGRENZE)} als bedeutend. Zeitpunkt der Meldung festhalten.`);
         else o.push('Tätige Reue prüfen lassen (§ 142 Abs. 4 StGB): Meldung binnen 24 Stunden, Unfall außerhalb des fließenden Verkehrs, nur nicht bedeutender Sachschaden – Zeitpunkt der Meldung im Vorgang festhalten.');
       }
       if (b.fs === 'keine') o.push('Fahren ohne Fahrerlaubnis (§ 21 StVG) gesondert anzeigen.');
       if (b.alkohol === 'ja' && b.blutprobe !== 'ja') o.push('Bei Anzeichen für Alkohol- oder Drogeneinfluss: Blutprobe (§ 81a StPO) und Tatbestände nach § 316 StGB bzw. § 24a StVG prüfen.');
       if (b.fs === 'ja' && ['sichergestellt', 'beschlagnahmt'].includes(b.fsMassnahme)) o.push(`Führerschein beim Vorgang belassen und mit diesem unverzüglich der StA übersenden${b.fsMassnahme === 'beschlagnahmt' ? '; Beschlagnahme binnen drei Tagen richterlich bestätigen lassen' : ''} (DA 2.2).`);
-      else if (w != null && w >= 1300 && b.fs === 'ja') o.push('Bedeutender Schaden: Entziehung der Fahrerlaubnis (§ 69 Abs. 2 Nr. 3 StGB) kommt in Betracht – Sicherstellung des Führerscheins mit der StA abstimmen.');
+      else if (w != null && w >= C.WERTGRENZE && b.fs === 'ja') o.push('Bedeutender Schaden: Entziehung der Fahrerlaubnis (§ 69 Abs. 2 Nr. 3 StGB) kommt in Betracht – Sicherstellung des Führerscheins mit der StA abstimmen.');
       if (b.ausland === 'ja' && b.sicherheit !== 'erhoben') o.push('Sicherheitsleistung (§ 132 StPO) prüfen; Vordruck NW 2f inkl. schriftlicher Vernehmung.');
       if (b.belehrt !== 'ja') o.push('Beschuldigtenbelehrung nachholen bzw. dokumentieren.');
     }
@@ -2874,6 +3046,7 @@
     /** Schilderung der geschädigten Person (Teil von 3.1) – steht im Vor-Ort-Modus direkt auf der Folie. */
     schilderung: d => ub02Angaben(d, ctx(d)),
     voStart, voWechsel, modus: d => root.WVUF_VO.modus(d),
-    zeugeIntro, bemerkenText, vg, kontext: { nimmt }
+    zeugeIntro, bemerkenText, vg, kontext: { nimmt },
+    weiterTeile, weitergabe, zusatzVor, fzVorschlag, erwartet
   });
 })(typeof window !== 'undefined' ? window : globalThis);

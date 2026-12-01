@@ -97,7 +97,7 @@ Der Assistent folgt genau dieser Reihenfolge in neun Phasen: **Einsatz → Gesch
 | Schaden | Beschädigtes Fahrzeug / Sache | Art, Marke, Modell, Farbe, Kennzeichen · oder Beschreibung der Sache |
 | | Abgestellt / Fahrvorgang | Parkposition, Einparkrichtung, Fahrbahnseite, abgestellt von (auch „unbekannt“), beladen · oder Vorgang, Richtung, Tempo |
 | | Schadensbild | Teile-Picker; je Teil: Art (10 Typen + frei), Verlauf, Höhe von–bis, Fremdlack + Farbe, Fremdmaterial, Altschaden, Ergänzung |
-| | Schadenshöhe & Verbleib | Schätzung (Hinweis: ab ca. 1.300 € bedeutend), verdeckte Schäden, fahrbereit, Verbleib, Altschäden, **weitere Schäden?** |
+| | Schadenshöhe & Verbleib | Schätzung (Hinweis: ab ca. 1.800 € bedeutend – LG Bielefeld 10 Qs 51/24, Wert an einer Stelle in `js/vuf.js`), verdeckte Schäden, fahrbereit, Verbleib, Altschäden, **weitere Schäden?** |
 | | Weitere Schäden | je Eintrag (UB 03 ff.): Fahrzeug oder Sache, Halter/Eigentümer, Beschädigungen, Schadenshöhe, Benachrichtigung |
 | Spuren | Spurensicherung am Fahrzeug | Spurfix (Anzahl, Dokumentation), Lackprobe, Eigenlack, Fremdteile (+ Sicherstellung), Fotos mit Maßstab, Mikroskop |
 | | Spuren am Unfallort | Fahrbahnspuren (Arten, Lage, Sicherung), sonstige Gegenstände |

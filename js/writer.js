@@ -91,7 +91,7 @@
   function zusatzAuf(type, o = {}) {
     const d = doc(), m = mod(d);
     if (!d || !m || !VG || !VG.MATRIX[d.type] || !MODULES[type] || !VG.MATRIX[type]) return;
-    let vg = vgOf(d), neuVg = false;
+    let vg = vgOf(d), neuVg = false, vorbelegt = false;
     if (!vg) {
       vg = createDoc('vorgang', { einsatz: JSON.parse(JSON.stringify((d.data && d.data.einsatz) || {})) });
       if (!vg) { W().toast('Vorgang konnte nicht angelegt werden.'); return; }
@@ -114,6 +114,11 @@
       const vorn = L.find(x => x && x.form); if (vorn) b.form = vorn.form; // dieselbe Darstellung wie die übrigen
       L.push(b); nd.data.auf = id;
       if (has(o.an)) setP(d.data, o.an, [...bei, id]);
+    } else if (!L.length && typeof m.zusatzVor === 'function') {
+      // Noch keine Beschreibung und keine Person, die beschreibt: Was der Schritt schon weiß (z. B. die Eckdaten des flüchtigen
+      // Fahrzeugs), steht gleich drin – die Abfrage beginnt beim ersten Punkt, der noch offen ist
+      let vor = null; try { vor = m.zusatzVor(type, d.data); } catch (e) { vor = null; }
+      if (vor && typeof vor === 'object' && Object.keys(vor).length) { const id = (feld === 'fz' ? 'f' : 'b') + Math.random().toString(36).slice(2, 8); L.push({ id, ...vor }); nd.data.auf = id; vorbelegt = true; }
     }
     if (nd.status === 'fertig') nd.status = 'entwurf';
     const st = visibleSteps(m, d.data)[U.step]; if (st) d.data.wzur = st.id;
@@ -122,7 +127,7 @@
     syncVorgang(vg);
     open(nd.id);
     const n = MODULES[type].short || MODULES[type].name;
-    W().toast(neuVg ? `${n} – danach geht es zurück zur ${m.id === 'vuf' ? 'Unfallflucht' : m.short || m.name}` : n);
+    W().toast(vorbelegt ? `${n} – deine Angaben stehen schon drin` : neuVg ? `${n} – danach geht es zurück zur ${m.id === 'vuf' ? 'Unfallflucht' : m.short || m.name}` : n);
   }
   /** Vorgang abgleichen (Nummern, Kontext aus anderen Abschnitten) und alles Geänderte speichern. */
   function syncVorgang(vg) {
@@ -325,6 +330,16 @@
       case 'out': {
         const m = mod(doc()); const txt = m && typeof m[f.fn] === 'function' ? m[f.fn](d) : '';
         return `<div class="w-q full w-out"><div class="w-out-h"><span class="w-lbl">${esc(R(f.l, d, item) || 'Text')}</span><button type="button" class="btn btn-light btn-sm" data-copy-out="${esc(f.fn)}">Kopieren</button></div>${f.h ? `<p class="w-hint">${esc(R(f.h, d, item))}</p>` : ''}<pre class="w-out-t" data-fn="${esc(f.fn)}">${esc(txt || '– noch nichts erfasst –')}</pre></div>`;
+      }
+      /* Zum Weitergeben: Bausteine des Moduls zum Ankreuzen (m[f.teile](d) → [[Schlüssel, Beschriftung]]), darunter der Text
+         aus dem, was angekreuzt ist (m[f.fn](d)), und „Kopieren“. Angekreuzt ist alles, bis man etwas abwählt – unter dem
+         Pfad f.ohne steht, was abgewählt ist (bewusst kein f.k: Der Kasten ist keine Frage, er zählt weder bei „3/4
+         beantwortet“ noch beim selbsttätigen Weiterblättern mit). Solange es nichts weiterzugeben gibt, bleibt er weg. */
+      case 'weiter': {
+        const m = mod(doc()); const o = m && typeof m[f.teile] === 'function' ? m[f.teile](d) : [], pf = f.ohne;
+        if (!o.length) return `<div class="w-weiter" data-weiter="${esc(pf)}" data-keys="" hidden></div>`;
+        const ohne = Array.isArray(getP(d, pf)) ? getP(d, pf) : [], txt = typeof m[f.fn] === 'function' ? m[f.fn](d) : '';
+        return `<div class="w-q full w-out w-weiter" data-q="${esc(pf)}" data-weiter="${esc(pf)}" data-keys="${esc(o.map(x => x[0]).join('|'))}"><div class="w-out-h"><span class="w-lbl">${esc(R(f.l, d, item) || 'Zum Weitergeben')}</span><button type="button" class="btn btn-light btn-sm" data-copy-out="${esc(f.fn)}">Kopieren</button></div>${f.h ? `<p class="w-hint">${esc(R(f.h, d, item))}</p>` : ''}<div class="w-haken" role="group" aria-label="Was soll in den Text?">${o.map(([val, lab]) => `<label class="check-line"><input type="checkbox" data-haken="${esc(pf)}" data-v="${esc(val)}"${ohne.includes(val) ? '' : ' checked'}> <span>${esc(lab)}</span></label>`).join('')}</div><pre class="w-out-t" data-fn="${esc(f.fn)}" data-leer="– nichts angekreuzt –">${esc(txt || '– nichts angekreuzt –')}</pre></div>`;
       }
       /* Zusatzbaustein aus dem Schritt heraus aufnehmen (Personen- oder Fahrzeugbeschreibung): o = [[Typ, Beschriftung, Zusatz?,
          { von: wer beschreibt, an: Pfad der Liste, in die die neue Beschreibung eingetragen wird }?]] – siehe zusatzAuf() */
@@ -1029,7 +1044,11 @@
     clearTimeout(previewTimer);
     previewTimer = setTimeout(() => {
       const d = doc(); if (!d) return; const m = mod(d);
-      $$('.w-out-t').forEach(el => { const fn = m && m[el.dataset.fn]; if (typeof fn === 'function') el.textContent = fn(d.data) || '– noch nichts erfasst –'; });
+      $$('.w-weiter').forEach(el => {
+        const st = el.closest('.w-step'), s = st && m ? m.steps.find(x => x.id === st.dataset.step) : null, f = s ? s.fields.find(x => x.t === 'weiter' && x.ohne === el.dataset.weiter) : null;
+        if (f && typeof m[f.teile] === 'function' && m[f.teile](d.data).map(x => x[0]).join('|') !== el.dataset.keys) el.outerHTML = fieldHtml(f, d.data);
+      });
+      $$('.w-out-t').forEach(el => { const fn = m && m[el.dataset.fn]; if (typeof fn === 'function') el.textContent = fn(d.data) || el.dataset.leer || '– noch nichts erfasst –'; });
       const pre = $('#wPre'); if (!pre) return; const st = $('.w-step'); if (!st) return; pre.textContent = m.preview(st.dataset.step, d.data) || '– noch nichts erfasst –';
     }, 250);
   }
@@ -1145,7 +1164,7 @@
       const sb = e.target.closest('.w-sent');
       if (sb && e.target.tagName !== 'TEXTAREA') { const ta = $('textarea', sb); if (ta) { ta.focus(); const n = ta.value.length; try { ta.setSelectionRange(n, n); } catch (er) { /* egal */ } } return; }
       const b = e.target.closest('button, [data-edit], .w-z'); if (!b) return;
-      if (b.dataset.copyOut) { const d = doc(); const m = mod(d); if (d && m && typeof m[b.dataset.copyOut] === 'function') copy(m[b.dataset.copyOut](d.data), b); return; }
+      if (b.dataset.copyOut) { const d = doc(); const m = mod(d); if (d && m && typeof m[b.dataset.copyOut] === 'function') { const t = m[b.dataset.copyOut](d.data); if (has(t)) copy(t, b); else W().toast('Noch kein Text zum Kopieren'); } return; }
       if (b.dataset.vgtext) { const v = W().find(b.dataset.vgtext); if (v && window.WVorgang) { open(v.id); window.WVorgang.screen.show('text'); renderMain(); } return; }
       if (b.dataset.moreParts) { U.moreParts[b.dataset.moreParts] = b.getAttribute('aria-expanded') !== 'true'; renderMain(); return; }
       if (b.dataset.w) {
@@ -1276,7 +1295,10 @@
     });
     root.addEventListener('change', e => {
       const sc = screenOf(); if (sc && sc[1].change && sc[1].change(e, screenApi(sc[0]))) return;
-      const el = e.target; if (!el.dataset || !el.dataset.k) return;
+      const el = e.target; if (!el.dataset) return;
+      // Ankreuzliste „Zum Weitergeben“: gemerkt wird, was abgewählt ist – der Text darunter folgt sofort
+      if (el.dataset.haken) { const dh = doc(); if (!dh) return; const ohne = (Array.isArray(getP(dh.data, el.dataset.haken)) ? getP(dh.data, el.dataset.haken) : []).filter(x => x !== el.dataset.v); if (!el.checked) ohne.push(el.dataset.v); setP(dh.data, el.dataset.haken, ohne.length ? ohne : undefined); persist(false); schedulePreview(); return; }
+      if (!el.dataset.k) return;
       const d = doc(); if (!d) return;
       if (el.tagName === 'SELECT') { setP(d.data, el.dataset.k, el.value || undefined); persist(false); schedulePreview(); return; }
       if (el.dataset.rerender) { renderMain(); return; }
