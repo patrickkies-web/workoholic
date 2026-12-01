@@ -1018,7 +1018,7 @@
       fields: [
         { k: 'taeter.personen.anzahl', t: 'number', l: 'Personen im Fahrzeug', q: [1, 2, 3], w: 'half', min: 1, max: 9, step: 1 },
         { k: 'taeter.personen.fahrer', t: 'choice', l: 'Am Steuer saß', w: 'half', o: [['m', 'ein Mann'], ['w', 'eine Frau'], ['u', 'nicht sicher']] },
-        { t: 'aktion', qid: 'tp', l: 'Ausführlich beschreiben', h: 'Öffnet die Personen- bzw. Fahrzeugbeschreibung – mit Wahllichtbildvorlage. „Weiter“ führt hierher zurück; bei den Zeugen übernimmst du sie mit einem Tipp.', o: d => [['pb', 'Personenbeschreibung', beschrOpt(d, 'pb').length ? 'ansehen und ergänzen' : 'mit Wahllichtbildvorlage', { da: beschrOpt(d, 'pb').length > 0 }], ['fz', 'Fahrzeugbeschreibung', beschrOpt(d, 'fz').length ? 'ansehen und ergänzen' : 'Marke, Aufbau, Besonderheiten', { da: beschrOpt(d, 'fz').length > 0 }]] },
+        { t: 'aktion', qid: 'tp', l: 'Ausführlich beschreiben', h: 'Öffnet einen Nebenstrang (oben blau). „Zurück zur Unfallaufnahme“ bringt dich von dort wieder genau hierher; bei den Zeugen übernimmst du die Beschreibung mit einem Tipp.', o: d => [['pb', 'Personenbeschreibung', beschrOpt(d, 'pb').length ? 'ansehen und ergänzen' : 'mit Wahllichtbildvorlage', { da: beschrOpt(d, 'pb').length > 0 }], ['fz', 'Fahrzeugbeschreibung', beschrOpt(d, 'fz').length ? 'ansehen und ergänzen' : 'Marke, Aufbau, Besonderheiten', { da: beschrOpt(d, 'fz').length > 0 }]] },
         { k: 'taeter.personen.beschreibung', t: 'text', l: 'Oder kurz: Wie sah die Person am Steuer aus?', pre: d => fahrerNom(d) + ' wurde beschrieben als', ph: 'ca. 60 Jahre alt, schlank, mit kurzen grauen Haaren und Brille', when: d => !beschrOpt(d, 'pb').length },
         { k: 'taeter.personen.wiedererkennen', t: 'choice', l: d => 'Würde ' + fahrerKl(d) + ' wiedererkannt?', w: 'half', o: [['ja', 'Ja'], ['evtl', 'Eventuell'], ['nein', 'Nein']], when: d => !beschrOpt(d, 'pb').length },
         { k: 'taeter.verhalten.angehalten', t: 'yn', l: d => 'Hat ' + fahrerKl(d) + ' nach dem Anstoß angehalten?', o: JNU },
@@ -1252,7 +1252,7 @@
   const ZS = k => FELD.zeugen.sub.find(f => (k === 'aktion' ? f.t === 'aktion' : f.k === k));
   /** Die Zeugenliste mit anderen Fragen je Karte (fixed: keine neuen Karten, only: welche Karten). */
   const zKarten = (sub, only) => F('zeugen', { when: null, fixed: true, min1: null, only: only || null, sub });
-  const beschrVo = { t: 'aktion', qid: 'vo', l: 'Ausführlich beschreiben', h: 'Öffnet die Personen- bzw. Fahrzeugbeschreibung – mit Wahllichtbildvorlage. „Weiter“ führt hierher zurück. Beschreibt eine Zeugin, nimmst du es besser gleich bei ihr auf.', o: d => [['pb', 'Personenbeschreibung', beschrOpt(d, 'pb').length ? 'ansehen und ergänzen' : 'mit Wahllichtbildvorlage', { da: beschrOpt(d, 'pb').length > 0 }], ['fz', 'Fahrzeugbeschreibung', beschrOpt(d, 'fz').length ? 'ansehen und ergänzen' : 'Marke, Aufbau, Besonderheiten', { da: beschrOpt(d, 'fz').length > 0 }]] };
+  const beschrVo = { t: 'aktion', qid: 'vo', l: 'Ausführlich beschreiben', h: 'Öffnet einen Nebenstrang (oben blau). „Zurück zur Unfallaufnahme“ bringt dich von dort wieder genau hierher. Beschreibt eine Zeugin, nimmst du es besser gleich bei ihr auf.', o: d => [['pb', 'Personenbeschreibung', beschrOpt(d, 'pb').length ? 'ansehen und ergänzen' : 'mit Wahllichtbildvorlage', { da: beschrOpt(d, 'pb').length > 0 }], ['fz', 'Fahrzeugbeschreibung', beschrOpt(d, 'fz').length ? 'ansehen und ergänzen' : 'Marke, Aufbau, Besonderheiten', { da: beschrOpt(d, 'fz').length > 0 }]] };
 
   const VO = [
     /* ---------- Start: ein Tipp, Zeitstempel sitzt ---------- */
@@ -3047,7 +3047,7 @@
   };
 
   root.WVUF = Object.freeze({
-    id: 'vuf', name: 'Verkehrsunfallflucht ohne Personenschaden', short: 'VUF Sachschaden', kurz: 'VUF',
+    id: 'vuf', name: 'Verkehrsunfallflucht ohne Personenschaden', short: 'VUF Sachschaden', strang: 'Unfallaufnahme', strangZu: 'zur Unfallaufnahme', kurz: 'VUF',
     intro: 'Vor Ort Frage für Frage oder ausführliche Maske, nur passende Fragen · Befundbericht nach Anlage 6, Kurzsachverhalt, Fahndungstext, offene Punkte',
     inherit: ['vo'], // Einstellungen des Vor-Ort-Modus (Blättern) gelten auch für den nächsten Vorgang
     steps: root.WVUF_STEPS, text, plain, preview, kurzText: kurz, fahndung, offen, personalien, title, subtitle, ctx, migrate,

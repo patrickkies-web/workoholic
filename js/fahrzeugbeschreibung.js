@@ -530,7 +530,7 @@
     const F = folien(); if (!F.includes(V.f)) V.f = 'hub';
     if (V.f === 'hub') return hubHtml(d, api);
     const k = F.indexOf(V.f), last = k === F.length - 1;
-    const zurHub = { label: 'Übersicht', attr: 'data-sd="hub"' };
+    const zurHub = { label: 'Alle Punkte', attr: 'data-sd="hub"' };
     const fuss = api.fuss({ back: V.direkt || !k ? zurHub : { attr: 'data-sd="pf" data-v="-1"' }, next: last || V.nachtrag ? { label: 'Fertig', attr: 'data-sd="done1"', ok: true } : { attr: 'data-sd="pf" data-v="1"' } });
     const seite = (titel, lead, inhalt) => `${api.kopf({ up: zurHub, sub: subOf(L, i), subLive: 'sub', pos: [k + 1, F.length], titel, lead })}<div class="w-grid sd-grid">${inhalt}${imText(f, V.f)}</div>${fuss}`;
     if (V.f === 'art') return seite('Was für ein Fahrzeug?', '', artHtml(f, base));
@@ -735,7 +735,7 @@
   function submit() { const b = $('#wMain .fo-nav .fo-next'); if (b) b.click(); }
 
   root.WFZ = Object.freeze({
-    id: 'fz', name: 'Fahrzeugbeschreibung', short: 'Fahrzeugbeschreibung', kurz: 'FZ', noNew: true,
+    id: 'fz', name: 'Fahrzeugbeschreibung', short: 'Fahrzeugbeschreibung', strang: 'Fahrzeug', kurz: 'FZ', noNew: true,
     desc: 'Geführte Abfrage vom Groben zum Feinen – Art und Form, Farbe, Marke, Kennzeichen, Besonderheiten, Insassen, Fahrtrichtung',
     intro: 'Übersicht der Überpunkte: der Reihe nach abfragen oder nur antippen · beschriebene Personen als Insassen wählbar · Text als Liste oder Fließtext, sofort kopierbar',
     labels: { newBtn: 'Fahrzeugbeschreibung', bericht: 'Fahrzeugbeschreibung' },

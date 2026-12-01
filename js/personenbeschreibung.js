@@ -594,7 +594,7 @@
     const F = folien(b); if (!F.includes(V.f)) V.f = 'hub';
     if (V.f === 'hub') return hubHtml(d, api);
     const k = F.indexOf(V.f), last = k === F.length - 1;
-    const zurHub = { label: 'Übersicht', attr: 'data-sd="hub"' };
+    const zurHub = { label: 'Alle Punkte', attr: 'data-sd="hub"' };
     const kopf = (titel, lead) => api.kopf({ up: zurHub, sub: subOf(B, i), subLive: 'sub', pos: [k + 1, F.length], titel, lead });
     const fuss = api.fuss({ back: V.direkt || !k ? zurHub : { attr: 'data-sd="pf" data-v="-1"' }, next: last || V.nachtrag ? { label: 'Fertig', attr: 'data-sd="done1"', ok: true } : { attr: 'data-sd="pf" data-v="1"' } });
     const seite = (titel, lead, inhalt) => `${kopf(titel, lead)}<div class="w-grid sd-grid">${inhalt}${imText(data, b, V.f)}</div>${fuss}`;
@@ -933,7 +933,7 @@
   function submit() { const b = $('#wMain .fo-nav .fo-next'); if (b) b.click(); }
 
   root.WPB = Object.freeze({
-    id: 'pb', name: 'Personenbeschreibung', short: 'Personenbeschreibung', kurz: 'PB', noNew: true,
+    id: 'pb', name: 'Personenbeschreibung', short: 'Personenbeschreibung', strang: 'Person', kurz: 'PB', noNew: true,
     desc: 'Geführte Abfrage vom Gesamteindruck zum Einzelnen – gegliedert in körperliche Merkmale sowie Bekleidung und besondere Merkmale',
     intro: 'Übersicht der Überpunkte: der Reihe nach abfragen oder nur antippen · Text als Liste oder Fließtext, sofort kopierbar · später bei der Schilderung übernehmen',
     labels: { newBtn: 'Personenbeschreibung', bericht: 'Personenbeschreibung' },

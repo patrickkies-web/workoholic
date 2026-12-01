@@ -481,7 +481,7 @@
       let sub = ''; try { sub = t.m.subtitle(t.doc.data) || ''; } catch (e) { sub = ''; }
       const von = ctx.quellen.map(([was, aus]) => `${was} aus „${aus}“`);
       const ordnen = V.ord ? `${T.length > 1 ? `<button type="button" class="sd-up" data-sd="up" data-i="${i}" aria-label="${esc(t.m.name)} nach oben"${i ? '' : ' disabled'}>${ICON_UP}</button>` : ''}<button type="button" class="sd-up vg-x" data-sd="rm" data-i="${i}" aria-label="${esc(t.m.name)} entfernen">${ICON_X}</button>` : '';
-      return `<li class="sd-item"><div class="sd-row"><button type="button" class="sd-card" data-open="${esc(t.id)}"><span class="sd-n mono">${i + 1}</span><span class="sd-main"><b>${esc(t.m.name).replace('/', '/<wbr>')}</b><small>${esc(sub || 'noch leer')}</small></span><span class="pill ${luecken ? 'pill-accent-soft' : fertig ? 'pill-lime' : 'pill-quiet'}">${esc(stand(t))}</span></button>${ordnen}</div>${von.length ? `<p class="w-hint vg-ctx">↳ übernimmt ${esc(joinUnd(von))}</p>` : ''}</li>`;
+      return `<li class="sd-item${t.cfg.zusatz ? ' neben' : ''}"><div class="sd-row"><button type="button" class="sd-card" data-open="${esc(t.id)}"><span class="sd-n mono">${i + 1}</span><span class="sd-main"><b>${esc(t.m.name).replace('/', '/<wbr>')}</b><small>${esc(sub || 'noch leer')}</small></span><span class="pill ${luecken ? 'pill-accent-soft' : fertig ? 'pill-lime' : 'pill-quiet'}">${esc(stand(t))}</span></button>${ordnen}</div>${von.length ? `<p class="w-hint vg-ctx">↳ übernimmt ${esc(joinUnd(von))}</p>` : ''}</li>`;
     }).join('');
     const da = new Set(T.map(t => t.doc.type));
     const frei = TYPEN.filter(k => mod(k) && !da.has(k) && !MATRIX[k].zusatz && !MATRIX[k].einzeln); // Zusatzbausteine wählt man im Untermenü

@@ -149,29 +149,90 @@
     const T = VG.teile(vg.data), i = T.findIndex(t => t.id === d.id);
     return i < 0 ? null : { vg, T, i, next: T[i + 1] || null };
   }
+  /* ---------- Stränge: wo bin ich, was läuft daneben, wie komme ich zurück ---------- */
+  /* Ein Vorgang aus mehreren Abschnitten hat einen Hauptstrang (z. B. die Unfallaufnahme) und Nebenstränge – die
+     Zusatzbausteine Personen- und Fahrzeugbeschreibung, Maßnahmen. Im Kopf jeder Folie steht deshalb eine Leiste mit allen
+     Abschnitten: der eigene hervorgehoben, jeder mit seinem Stand („6/61“, „Fertig“). Ein Tipp wechselt hinüber, und der
+     verlassene Abschnitt geht später genau an der Folie wieder auf, an der man ihn verlassen hat (data.wzur).
+     Nebenstränge tragen eine eigene Farbe (blau), der Hauptstrang die gewohnte (gelb) – Leiste und Fortschrittsbalken
+     zeigen sie. Ist man aus einer Frage heraus in einen Nebenstrang gegangen, steht dort bis zur Rückkehr der Weg zurück:
+     „Zurück zur Unfallaufnahme – Wer saß am Steuer?“. Reihenfolge der Leiste: erst die Hauptstränge, dann die Nebenstränge. */
+  const istNeben = d => !!(VG && d && VG.MATRIX[d.type] && VG.MATRIX[d.type].zusatz);
+  const strangName = m => (m && (m.strang || m.short || m.name)) || '';
+  /**
+   * Stand eines Abschnitts in Kurzform für die Leiste: bei Abfragen in Folien „6/61“ – die Folie, an der er wieder aufgeht
+   * (data.wzur), sonst die zuletzt erreichte; abgeschlossen „Fertig“ bzw. „2 offen“. Alles andere bleibt ohne Zusatz.
+   */
+  function strangStand(t) {
+    try {
+      if (t.doc.status === 'fertig') return VG.stand(t);
+      if (t.m.screen || !Array.isArray(t.m.steps)) return '';
+      const S = visibleSteps(t.m, t.doc.data || {}), i = S.findIndex(s => s.id === (t.doc.data || {}).wzur);
+      const n = i >= 0 ? i + 1 : Math.min((t.doc.step || 0) + 1, S.length);
+      return S.length > 1 && (i >= 0 || n > 1) ? `${n}/${S.length}` : ''; // noch nicht begonnen: kein Stand – „1/3“ wäre nur Rauschen
+    } catch (e) { return ''; }
+  }
+  /** Der Abschnitt, den man für diesen Nebenstrang verlassen hat (er merkt sich die Folie in data.wzur) – sonst null. */
+  function herkunft(d) {
+    const st = d && d.type !== 'vorgang' && istNeben(d) ? stelle(d) : null; if (!st) return null;
+    const t = st.T.find(x => x.id !== d.id && !x.m.screen && x.doc.data && typeof x.doc.data.wzur === 'string');
+    if (!t) return null;
+    const s = visibleSteps(t.m, t.doc.data).find(x => x.id === t.doc.data.wzur);
+    return { t, frage: s ? String(R(s.title, t.doc.data) || '') : '' };
+  }
+  const zurueckZu = m => `Zurück ${(m && m.strangZu) || 'zu „' + strangName(m) + '“'}`;
+  const hinZu = m => { const z = (m && m.strangZu) || 'zu „' + strangName(m) + '“'; return z.charAt(0).toUpperCase() + z.slice(1); }; // dasselbe Ziel, kurz für den Fußknopf
+  function strangLeiste(d) {
+    const st = d && d.type !== 'vorgang' ? stelle(d) : null; if (!st || st.T.length < 2) return '';
+    const T = [...st.T.filter(t => !istNeben(t.doc)), ...st.T.filter(t => istNeben(t.doc))];
+    const tabs = T.map(t => {
+      const on = t.id === d.id, stand = on && !t.m.screen && U.view === 'wizard' ? '' : strangStand(t);
+      return `<button type="button" class="fo-strang${on ? ' on' : ''}${istNeben(t.doc) ? ' neben' : ''}"${on ? ' aria-current="page"' : ` data-strang="${esc(t.id)}"`}><b>${esc(strangName(t.m))}</b>${stand ? `<small>${esc(stand)}</small>` : ''}</button>`;
+    }).join('');
+    const h = herkunft(d);
+    return `<nav class="fo-rail" aria-label="Abschnitte dieses Vorgangs">${tabs}</nav>${h ? `<button type="button" class="fo-zur" data-strang="${esc(h.t.id)}">${ICON_BACK}<b>${esc(zurueckZu(h.t.m))}</b>${h.frage ? `<small>${esc(h.frage)}</small>` : ''}</button>` : ''}`;
+  }
+  /** In einen anderen Abschnitt wechseln – der verlassene merkt sich seine Folie und geht später dort wieder auf. */
+  function strangWechsel(id) {
+    const d = doc(), z = id && W().find(id); if (!z || (d && z.id === d.id)) return;
+    const m = mod(d);
+    if (d && m && !m.screen && U.view === 'wizard') { const s = visibleSteps(m, d.data)[U.step]; if (s) { d.data.wzur = s.id; W().touch(d, false); } }
+    open(id);
+  }
   let saving = false;
   const saveHtml = () => (saving ? 'Speichert …' : `${ICON_OK}Gespeichert`);
   const saveShow = () => $$('#wMain [data-live="save"]').forEach(n => { n.innerHTML = saveHtml(); });
   /**
    * Kopf einer Folie.
    *   up     { label, attr }  wohin der Knopf oben links führt (Vorgabe: in den Vorgang bzw. zur Liste aller Vorgänge)
-   *   name   Abschnitt (Vorgabe: Kurzname des Moduls) · sub: Zusatz dahinter (Vorgabe: „Abschnitt 2 von 3“)
+   *   name   Abschnitt (Vorgabe: Kurzname des Moduls) · sub: Zusatz dahinter (Phase, „Beschreibung 1 von 2“)
    *   pos    [x, y]  → „Folie x von y“ mit Balken · jump: Balken öffnet die Liste aller Folien · fertig: Text statt Zählung
+   *   phasen [[Name, Folien], …]  → der Balken zeigt die Phasen der Abfrage als Stücke
    *   titel, lead     Überschrift der Folie und ein Satz dazu · live: Kennung, falls sich die Überschrift beim Tippen ändert
    */
   function kopf(d, o = {}) {
     const m = mod(d) || {}, st = d.type === 'vorgang' ? null : stelle(d);
     const up = o.up || (st ? { label: 'Vorgang', attr: `data-open="${esc(st.vg.id)}"` } : { label: 'Alle Vorgänge', attr: 'data-w="list"' });
-    const name = o.name || m.short || m.name || '';
-    const sub = o.sub != null ? o.sub : st ? `Abschnitt ${st.i + 1} von ${st.T.length}` : '';
+    const name = o.name || m.short || m.name || '', sub = o.sub != null ? o.sub : '';
+    const leiste = st ? strangLeiste(d) : '';
     const pos = Array.isArray(o.pos) && o.pos[1] > 1 ? o.pos : null;
-    // Ab 30 Folien wären die Punkte nur noch Striche: dann ein Balken (erledigt · hier · offen)
-    const dots = !pos ? '' : pos[1] > 30 ? `${pos[0] > 1 ? `<i class="done" style="flex:${pos[0] - 1}"></i>` : ''}<i class="on" style="flex:0 0 10px"></i>${pos[1] > pos[0] ? `<i style="flex:${pos[1] - pos[0]}"></i>` : ''}`
+    // Mit Phasen (lange Abfragen): je Phase ein Stück, so breit wie sie Folien hat – erledigt · hier (anteilig gefüllt) · offen.
+    // Sonst ab 30 Folien ein Balken (die Punkte wären nur noch Striche), darunter ein Punkt je Folie.
+    const ph = pos && Array.isArray(o.phasen) && o.phasen.length > 1 ? o.phasen : null;
+    let vor = 0;
+    const dots = !pos ? '' : ph ? ph.map(([pn, n]) => { const a = vor; vor += n; const k = pos[0] - 1, cls = k >= vor ? 'done' : k >= a ? 'on' : ''; return `<i class="${cls}" style="flex:${n} 1 0${cls === 'on' ? `;--f:${Math.round((k - a + 1) / n * 100)}%` : ''}" title="${esc(pn)}"></i>`; }).join('')
+      : pos[1] > 30 ? `${pos[0] > 1 ? `<i class="done" style="flex:${pos[0] - 1}"></i>` : ''}<i class="on" style="flex:0 0 10px"></i>${pos[1] > pos[0] ? `<i style="flex:${pos[1] - pos[0]}"></i>` : ''}`
       : Array.from({ length: pos[1] }, (x, k) => `<i class="${k < pos[0] - 1 ? 'done' : k === pos[0] - 1 ? 'on' : ''}"></i>`).join('');
     const tag = pos && o.jump ? ['button type="button" data-w="overview" aria-label="Alle Folien anzeigen"', 'button'] : ['div', 'div'];
-    const prog = pos ? `<${tag[0]} class="fo-prog"><span class="fo-dots" aria-hidden="true">${dots}</span><span class="fo-pos">Folie ${pos[0]} von ${pos[1]}${o.jump ? '<em>Alle</em>' : ''}</span></${tag[1]}>`
-      : o.fertig ? `<div class="fo-prog"><span class="fo-dots" aria-hidden="true"><i class="${o.offen ? 'on' : 'done'}"></i></span><span class="fo-pos">${esc(o.fertig)}</span></div>` : '';
-    return `<div class="fo-top"><div class="fo-bar"><button type="button" class="fo-up" ${up.attr}>${ICON_BACK}<span>${esc(up.label)}</span></button><span class="fo-save" data-live="save">${saveHtml()}</span></div><div class="fo-wo"><b>${esc(name)}</b>${sub ? `<span${o.subLive ? ` data-live="${esc(o.subLive)}"` : ''}>${esc(sub)}</span>` : ''}</div>${prog}</div>${o.titel ? `<div class="fo-head"><h2 class="w-h"${o.live ? ` data-live="${esc(o.live)}"` : ''}>${esc(o.titel)}</h2>${o.lead ? `<p class="w-lead">${esc(o.lead)}</p>` : ''}</div>` : ''}`;
+    // Wo bin ich: in einem Vorgang aus mehreren Abschnitten sagt es die Leiste (der eigene Abschnitt ist hervorgehoben) –
+    // der Zusatz (Phase, „Beschreibung 1 von 2“) steht dann links über dem Balken, die Zählung rechts, der Balken darunter
+    // in voller Breite. Steht der Abschnitt für sich, bleibt es bei Name + Zusatz und dem Balken mit der Zählung daneben.
+    const subHtml = sub ? `<span class="fo-sub"${o.subLive ? ` data-live="${esc(o.subLive)}"` : ''}>${esc(sub)}</span>` : '';
+    const zaehl = pos ? `<span class="fo-pos">Folie ${pos[0]} von ${pos[1]}${o.jump ? '<em>Alle</em>' : ''}</span>` : o.fertig ? `<span class="fo-pos">${esc(o.fertig)}</span>` : '';
+    const balken = pos ? `<span class="fo-dots${ph ? ' ph' : ''}" aria-hidden="true">${dots}</span>` : o.fertig ? `<span class="fo-dots" aria-hidden="true"><i class="${o.offen ? 'on' : 'done'}"></i></span>` : '';
+    const prog = !balken ? '' : leiste ? `<${tag[0]} class="fo-prog breit">${subHtml || '<span class="fo-sub"></span>'}${zaehl}${balken}</${tag[1]}>` : `<${tag[0]} class="fo-prog">${balken}${zaehl}</${tag[1]}>`;
+    const wo = leiste ? `${leiste}${subHtml && !balken ? `<div class="fo-wo">${subHtml}</div>` : ''}` : `<div class="fo-wo"><b>${esc(name)}</b>${subHtml}</div>`;
+    return `<div class="fo-top${istNeben(d) ? ' neben' : ''}"><div class="fo-bar"><button type="button" class="fo-up" ${up.attr}>${ICON_BACK}<span>${esc(up.label)}</span></button><span class="fo-save" data-live="save">${saveHtml()}</span></div>${wo}${prog}</div>${o.titel ? `<div class="fo-head"><h2 class="w-h"${o.live ? ` data-live="${esc(o.live)}"` : ''}>${esc(o.titel)}</h2>${o.lead ? `<p class="w-lead">${esc(o.lead)}</p>` : ''}</div>` : ''}`;
   }
   /* ---------- Zum Weitergeben: unter jeder Folie der Bearbeitung ---------- */
   /* Bietet ein Modul weiterTeile(d) → [[Schlüssel, Beschriftung]] und weitergabe(d) → Text an (Unfallflucht), steht über dem
@@ -229,6 +290,7 @@
   function danach(d) {
     const st = stelle(d);
     if (!st) return { label: 'Alle Vorgänge', attr: 'data-w="list"', cls: 'btn-light' };
+    const h = herkunft(d); if (h) return { label: hinZu(h.t.m), attr: `data-strang="${esc(h.t.id)}"` };
     if (st.next) return { label: `Weiter: ${st.next.m.short || st.next.m.name}`, attr: `data-open="${esc(st.next.id)}"` };
     return { label: 'Gesamtsachverhalt', attr: `data-vgtext="${esc(st.vg.id)}"` };
   }
@@ -794,6 +856,7 @@
     if (m.screen) { const api = screenApi(d); host.innerHTML = m.screen.render(d, api); remember(); if (m.screen.mounted) m.screen.mounted(host, api); }
     else if (U.view === 'result') { host.innerHTML = resultHtml(d, m); remember(); }
     else wizardHtml(host, d, m);
+    { const rail = host.querySelector('.fo-rail'), an = rail && rail.querySelector('.fo-strang.on'); if (an && rail.scrollWidth > rail.clientWidth) rail.scrollLeft = an.offsetLeft - (rail.clientWidth - an.offsetWidth) / 2; } // bei vielen Abschnitten: die eigene Spur in die Mitte
     // Neue Folie beginnt oben; dieselbe Folie bleibt stehen, wo sie war
     const key = `${d.id}|${m.screen ? (typeof m.screen.key === 'function' ? m.screen.key(d) : '') : U.view === 'result' ? 'r' : 'w' + U.step}`;
     if (key !== FOLIE) { FOLIE = key; host.style.minHeight = ''; window.scrollTo(0, 0); }
@@ -814,11 +877,11 @@
     if (U.vgDoc !== d.id) { U.vgDoc = d.id; U.vgAuf = new Set(); }
     const phases = [...new Set(steps.map(s => s.phase))];
     const prev = $('#wPreview') && $('#wPreview').open;
-    const im = stelle(d);
-    const sub = [im ? `Abschnitt ${im.i + 1} von ${im.T.length}` : '', phases.length > 1 ? st.phase : ''].filter(Boolean).join(' · ');
+    const sub = phases.length > 1 ? st.phase : '';
+    const phasen = steps.reduce((P, s) => { const l = P[P.length - 1]; if (l && l[0] === s.phase) l[1]++; else P.push([s.phase, 1]); return P; }, []); // Phasen in der Reihenfolge der Folien
     const last = U.step >= steps.length - 1;
     host.innerHTML = `
-      ${kopf(d, { sub, pos: [U.step + 1, steps.length], jump: steps.length > 3, titel: R(st.title, d.data), lead: st.lead ? R(st.lead, d.data) : '' })}
+      ${kopf(d, { sub, phasen, pos: [U.step + 1, steps.length], jump: steps.length > 3, titel: R(st.title, d.data), lead: st.lead ? R(st.lead, d.data) : '' })}
       <div class="w-step${st.luft ? ' luft' : ''}" data-step="${esc(st.id)}">
         <div class="w-grid" id="wFields">${st.fields.filter(f => !f.when || f.when(d.data)).map(f => fieldHtml(f, d.data)).join('')}</div>
       </div>
@@ -1195,6 +1258,9 @@
     // Was zuletzt angetippt wurde – damit genau diese Frage beim Neuzeichnen an ihrer Stelle bleibt
     root.addEventListener('pointerdown', e => { TIPP = e.target; }, true);
     root.addEventListener('click', e => {
+      // Leiste der Abschnitte und „Zurück zur …“ (stehen in jedem Abschnitt): hinüberwechseln
+      const sg = e.target.closest ? e.target.closest('[data-strang]') : null;
+      if (sg) { strangWechsel(sg.dataset.strang); return; }
       // Kasten „Zum Weitergeben“ (steht in jedem Abschnitt): Kopieren und die Ankreuzliste gehören ihm, nicht der Maske darunter
       const wk = e.target.closest ? e.target.closest('.w-weiter') : null;
       if (wk) { if (e.target.closest('[data-weiter-kopie]')) { const z = weiterZiel(), t = z ? mod(z).weitergabe(z.data) : ''; if (has(t)) copy(t, e.target.closest('[data-weiter-kopie]')); else W().toast('Nichts angekreuzt'); } return; }
