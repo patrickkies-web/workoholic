@@ -3041,6 +3041,7 @@
     schilderung: d => ub02Angaben(d, ctx(d)),
     voStart, voWechsel, modus: d => root.WVUF_VO.modus(d),
     zeugeIntro, bemerkenText, vg, kontext: { nimmt },
-    weiterTeile, weitergabe, zusatzVor, fzVorschlag, erwartet
+    weiterTeile, weitergabe, zusatzVor, fzVorschlag, erwartet,
+    weiterLeer: 'Noch nichts zum Weitergeben erfasst. Der Text entsteht, sobald Unfallzeit und -ort, das flüchtige Fahrzeug, die Person am Steuer oder der Schaden eingetragen sind – dann stehen hier die Bausteine zum Ankreuzen.'
   });
 })(typeof window !== 'undefined' ? window : globalThis);

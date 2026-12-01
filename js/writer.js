@@ -178,8 +178,9 @@
      Fuß jeder Folie ein Kasten: die Bausteine zum Ankreuzen, darunter der Text aus dem, was angekreuzt ist, und „Kopieren“.
      Er steht auch in den anderen Abschnitten desselben Vorgangs (Fahrzeug- und Personenbeschreibung, Schilderungen …) –
      gezeigt wird immer der Text der Unfallflucht. Angekreuzt ist alles, bis man etwas abwählt; unter meta.weiterOhne des
-     Abschnitts steht, was abgewählt ist. Solange es nichts weiterzugeben gibt, bleibt der Kasten weg. Zugeklappt bleibt er
-     zugeklappt, auf allen Folien und beim nächsten Öffnen. */
+     Abschnitts steht, was abgewählt ist. Der Kasten steht von der ersten Folie an da: Solange nichts erfasst ist, sagt er,
+     wovon der Text abhängt (m.weiterLeer) – so sucht ihn niemand. Zugeklappt bleibt er zugeklappt, auf allen Folien und
+     beim nächsten Öffnen. */
   const WEITER_OHNE = 'meta.weiterOhne', WEITER_LEER = '– nichts angekreuzt –';
   let weiterZu = false; try { weiterZu = localStorage.getItem('workoholic:weiterzu') === '1'; } catch (e) { /* egal */ }
   const weiterKann = x => { const m = mod(x); return !!m && typeof m.weiterTeile === 'function' && typeof m.weitergabe === 'function'; };
@@ -194,7 +195,7 @@
   function weiterHtml() {
     const z = weiterZiel(); if (!z) return '';
     let o = [], txt = ''; try { const m = mod(z); o = m.weiterTeile(z.data) || []; txt = o.length ? m.weitergabe(z.data) : ''; } catch (e) { o = []; }
-    if (!o.length) return '<div class="w-weiter" data-keys="" hidden></div>';
+    if (!o.length) return `<details class="w-out w-weiter" data-keys=""${weiterZu ? '' : ' open'}><summary>Zum Weitergeben</summary><p class="w-hint">${esc(mod(z).weiterLeer || 'Noch nichts erfasst, das sich weitergeben ließe.')}</p></details>`;
     const ohne = Array.isArray(getP(z.data, WEITER_OHNE)) ? getP(z.data, WEITER_OHNE) : [];
     return `<details class="w-out w-weiter" data-keys="${esc(o.map(x => x[0]).join('|'))}"${weiterZu ? '' : ' open'}><summary>Zum Weitergeben</summary><button type="button" class="btn btn-light btn-sm w-weiter-k" data-weiter-kopie>Kopieren</button><p class="w-hint">Ankreuzen, was in den Text soll – dann kopieren. Der Wortlaut folgt dem Bericht; Fehlendes steht in [eckigen Klammern].</p><div class="w-haken" role="group" aria-label="Was soll in den Text?">${o.map(([val, lab]) => `<label class="check-line"><input type="checkbox" data-haken="${esc(val)}"${ohne.includes(val) ? '' : ' checked'}> <span>${esc(lab)}</span></label>`).join('')}</div><pre class="w-out-t">${esc(txt || WEITER_LEER)}</pre></details>`;
   }
