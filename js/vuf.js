@@ -675,11 +675,6 @@
   /** Beschreibungen aus den Zusatzbausteinen des Vorgangs (Stand in data.pbd / data.fzd) als Auswahl [Kennung, Beschriftung]. */
   const beschrLabel = (b, feld) => { const M = feld === 'fz' ? root.WFZ : root.WPB; let k = ''; try { k = M && M.core ? M.core.kurz(b, 3) : ''; } catch (e) { k = ''; } return [b && has(b.von) ? 'von ' + C.str(b.von) : '', k].filter(Boolean).join(' · ') || (feld === 'fz' ? 'Fahrzeugbeschreibung' : 'Personenbeschreibung'); };
   const beschrOpt = (d, feld) => Object.entries(get(d, feld === 'fz' ? 'fzd' : 'pbd') || {}).map(([id, b]) => [id, beschrLabel(b, feld)]);
-  /**
-   * Zum Weitergeben (Fahndung, Kollegen, andere Vordrucke): die Bausteine des Falls zum Ankreuzen, darunter der Text zum
-   * Kopieren – siehe weiterTeile() / weitergabe() im Textteil. Unter meta.weiterOhne steht, was abgewählt ist.
-   */
-  const weiterFeld = { t: 'weiter', ohne: 'meta.weiterOhne', teile: 'weiterTeile', fn: 'weitergabe', l: 'Zum Weitergeben', h: 'Ankreuzen, was in den Text soll – dann kopieren. Der Wortlaut folgt dem Bericht; Fehlendes steht in [eckigen Klammern].' };
   /** Ist das flüchtige Fahrzeug schon ausführlich beschrieben (Zusatzbaustein), kommt es von dort mit einem Tipp hierher – nicht zweimal eintippen. */
   const fzAusBeschr = { t: 'preset', l: 'Schon ausführlich beschrieben?', o: d => (root.WVUF ? root.WVUF.fzVorschlag(d) : []) };
   /** Hat die Person zu einer übernommenen Personenbeschreibung die Wahllichtbildvorlage beantwortet? Dann steht es dort. */
@@ -902,8 +897,7 @@
         { k: 'ub02.verbleib', t: 'choice', l: 'Verbleib des Fahrzeugs', o: [['vorort', 'verblieb vor Ort'], ['gefahren', 'weitergenutzt'], ['abgeschleppt', 'abgeschleppt']], when: istFahrzeug },
         { k: 'ub02.altschaden', t: 'choice', l: 'Altschäden am Fahrzeug insgesamt?', o: [['nein', 'keine erkennbar'], ['ja', 'ja, abgrenzbar'], ['unklar', 'nicht sicher abgrenzbar']], when: istFahrzeug },
         { k: 'ub02.altschadenText', t: 'text', l: 'Welche Altschäden?', pre: d => (get(d, 'ub02.altschaden') === 'ja' ? 'Als Altschäden erkennbar waren' : 'Als mögliche Altschäden in Betracht kommen'), ph: 'ältere, korrodierte Kratzer an der Heckschürze rechts', when: d => ['ja', 'unklar'].includes(get(d, 'ub02.altschaden')) },
-        { k: 'ub02.weitere', t: 'yn', l: 'Wurden weitere Fahrzeuge oder Sachen beschädigt?', h: 'z. B. ein daneben geparktes Fahrzeug mit korrespondierendem Schaden' },
-        weiterFeld
+        { k: 'ub02.weitere', t: 'yn', l: 'Wurden weitere Fahrzeuge oder Sachen beschädigt?', h: 'z. B. ein daneben geparktes Fahrzeug mit korrespondierendem Schaden' }
       ]
     },
     {
@@ -1012,8 +1006,7 @@
         { k: 'taeter.fz', t: 'vehicle', l: 'Flüchtiges Fahrzeug', fragment: true },
         { k: 'taeter.fz.besonderheiten', t: 'text', l: 'Besonderheiten', pre: 'Besonderheiten am Fahrzeug:', ph: 'Fahrradträger am Heck, Aufschrift „Muster GmbH“ auf der Heckscheibe' },
         { k: 'taeter.fz.fluchtrichtung', t: 'text', l: 'Fluchtrichtung', pre: 'Das Fahrzeug entfernte sich', ph: 'in Richtung Innenstadt', sugg: [['Richtung …', 'in Richtung '], ['unbekannt', 'in unbekannte Richtung']] },
-        { k: 'taeter.fz.schadenWo', t: 'multi', l: 'Wo sind am flüchtigen Fahrzeug Schäden zu erwarten? (optional)', h: 'Für Fahndung und Weitergabe. Höhe und Fremdlack kommen aus dem Schadensbild dazu.', o: C.ERWARTET.map(z => [z[0], z[1]]) },
-        weiterFeld
+        { k: 'taeter.fz.schadenWo', t: 'multi', l: 'Wo sind am flüchtigen Fahrzeug Schäden zu erwarten? (optional)', h: 'Für Fahndung und Weitergabe. Höhe und Fremdlack kommen aus dem Schadensbild dazu.', o: C.ERWARTET.map(z => [z[0], z[1]]) }
       ]
     },
     {
@@ -1034,8 +1027,7 @@
         { k: 'taeter.verhalten.geraeusch', t: 'yn', l: d => 'War der Anstoß so deutlich, dass ' + fahrerKl(d) + ' ihn bemerken musste?', o: JNU },
         { k: 'taeter.verhalten.tempo', t: 'number', l: 'Geschätzte Geschwindigkeit (km/h)', q: [5, 10, 20, 30, 50], w: 'half', min: 0, max: 200, step: 5 },
         { k: 'taeter.verhalten.alkohol', t: 'yn', l: 'Anzeichen für Alkohol- oder Drogeneinfluss?', o: JNU, w: 'half' },
-        { k: 'taeter.verhalten.alkoholText', t: 'text', l: 'Woran bemerkt?', pre: 'Dies zeigte sich an', ph: 'einem unsicheren Gang und einer verwaschenen Aussprache', join: ' und ', sugg: [['unsicherer Gang', 'einem unsicheren Gang'], ['Aussprache', 'einer verwaschenen Aussprache'], ['Alkoholgeruch', 'deutlichem Alkoholgeruch']], when: d => get(d, 'taeter.verhalten.alkohol') === 'ja' },
-        weiterFeld
+        { k: 'taeter.verhalten.alkoholText', t: 'text', l: 'Woran bemerkt?', pre: 'Dies zeigte sich an', ph: 'einem unsicheren Gang und einer verwaschenen Aussprache', join: ' und ', sugg: [['unsicherer Gang', 'einem unsicheren Gang'], ['Aussprache', 'einer verwaschenen Aussprache'], ['Alkoholgeruch', 'deutlichem Alkoholgeruch']], when: d => get(d, 'taeter.verhalten.alkohol') === 'ja' }
       ]
     },
     {
@@ -1045,8 +1037,7 @@
         { k: 'taeter.ermittlung.fahndungArt', t: 'multi', l: 'Art', o: [['nah', 'Nahbereichsfahndung'], ['funk', 'Funkfahndung über die Leitstelle'], ['sach', 'Sachfahndung (INPOL)']], when: d => get(d, 'taeter.ermittlung.fahndung') === 'ja' },
         { k: 'taeter.ermittlung.halterabfrage', t: 'yn', l: 'Halterabfrage zum Kennzeichen durchgeführt?', when: d => has(get(d, 'taeter.fz.kz')) },
         { k: 'taeter.ermittlung.halterErgebnis', t: 'choice', l: 'Ergebnis', o: [['treffer', 'Halter ermittelt'], ['passt', 'Halter ermittelt, Fahrzeug passt zur Beschreibung'], ['passtnicht', 'Fahrzeug passt nicht zur Beschreibung'], ['kein', 'Kein Treffer / Fragment zu unvollständig']], when: d => get(d, 'taeter.ermittlung.halterabfrage') === 'ja' },
-        { k: 'taeter.ermittlung.text', t: 'area', l: 'Weitere Ermittlungen (optional, ganze Sätze, Präteritum)', ph: 'Die Nahbereichsfahndung im Umkreis von ca. 2 km verlief ergebnislos.', rows: 2 },
-        weiterFeld
+        { k: 'taeter.ermittlung.text', t: 'area', l: 'Weitere Ermittlungen (optional, ganze Sätze, Präteritum)', ph: 'Die Nahbereichsfahndung im Umkreis von ca. 2 km verlief ergebnislos.', rows: 2 }
       ]
     },
     /* ---------- Halteranschrift: im Anschluss an die Aufnahme – selbst oder durch eine andere Besatzung ---------- */
@@ -1300,18 +1291,18 @@
     {
       id: 'vo_flucht', phase: 'Eilt', luft: true, gen: ['deutung'], when: hinweise, title: 'Das flüchtige Fahrzeug',
       lead: 'Für die Fahndung: Was ist bekannt – auch Teile des Kennzeichens?',
-      fields: [fzAusBeschr, F('taeter.fz', { when: null }), F('taeter.fz.fluchtrichtung'), F('taeter.fz.besonderheiten', { l: 'Besonderheiten (optional)' }), F('taeter.fz.schadenWo'), weiterFeld]
+      fields: [fzAusBeschr, F('taeter.fz', { when: null }), F('taeter.fz.fluchtrichtung'), F('taeter.fz.besonderheiten', { l: 'Besonderheiten (optional)' }), F('taeter.fz.schadenWo')]
     },
     {
       id: 'vo_fahndung', phase: 'Eilt', luft: true, auto: autoAn, gen: ['mass'], when: hinweise,
       title: d => (has(get(d, 'taeter.fz.kz')) ? 'Fahndung und Halterabfrage' : 'Fahndung'),
       lead: d => (has(get(d, 'taeter.fz.kz')) ? `Kennzeichen ${S(get(d, 'taeter.fz.kz')).toUpperCase()} – die Halterabfrage gleich mit.` : 'Nahbereich oder Funkfahndung über die Leitstelle?'),
-      fields: [F('taeter.ermittlung.fahndung'), F('taeter.ermittlung.fahndungArt'), F('taeter.ermittlung.halterabfrage'), F('taeter.ermittlung.halterErgebnis'), weiterFeld]
+      fields: [F('taeter.ermittlung.fahndung'), F('taeter.ermittlung.fahndungArt'), F('taeter.ermittlung.halterabfrage'), F('taeter.ermittlung.halterErgebnis')]
     },
     {
       id: 'vo_beschreibung', phase: 'Eilt', luft: true, gen: ['deutung'], when: hinweise, title: 'Wer saß am Steuer?',
       lead: 'Die Eckdaten für die Fahndung. Ausführlich beschreiben – mit Wahllichtbildvorlage – geht hier oder gleich bei der Zeugin, die beschreibt.',
-      fields: [F('taeter.personen.anzahl'), F('taeter.personen.fahrer'), beschrVo, F('taeter.personen.beschreibung'), F('taeter.personen.wiedererkennen'), weiterFeld]
+      fields: [F('taeter.personen.anzahl'), F('taeter.personen.fahrer'), beschrVo, F('taeter.personen.beschreibung'), F('taeter.personen.wiedererkennen')]
     },
 
     /* ---------- Zeugen: Person, Standort, Belehrung, Aussage, gezielte Fragen – bevor sie gehen ---------- */
@@ -1511,7 +1502,7 @@
     },
     {
       id: 'vo_hoehe', phase: 'Fahrzeug', luft: true, gen: ['fz', 'ub'], title: 'Wie hoch ist der Schaden?', lead: d => `Zwei Zahlen: die Schätzung ${werG(d)} und deine eigene.`,
-      fields: [F('gesch.schaden', { l: d => `Schätzung ${werG(d)} (€)` }), F('ub02.wert', { l: 'Deine Schätzung (€)' }), F('ub02.verdeckt'), weiterFeld]
+      fields: [F('gesch.schaden', { l: d => `Schätzung ${werG(d)} (€)` }), F('ub02.wert', { l: 'Deine Schätzung (€)' }), F('ub02.verdeckt')]
     },
     {
       id: 'vo_alt', phase: 'Fahrzeug', luft: true, auto: autoAn, gen: ['fz'], title: 'Siehst du Altschäden am Fahrzeug?',
@@ -2723,7 +2714,10 @@
     return `Am Verursacherfahrzeug sind frische Schäden${wo ? ' ' + wo : ''}${hs ? ' ' + hs : ''} zu erwarten${farben.length ? '; Eigenlack vermutlich ' + joinList(farben, 'bzw.') : ''}.`;
   }
 
-  /* ---------- Zum Weitergeben: Bausteine zum Ankreuzen (Maske: Feld „weiter“), als Text zum Kopieren ---------- */
+  /* ---------- Zum Weitergeben: Bausteine zum Ankreuzen, als Text zum Kopieren ---------- */
+  /* Der Kasten dazu steht unter jeder Folie der Bearbeitung, auch in den anderen Abschnitten des Vorgangs (writer.js,
+     weiterHtml): Er fragt weiterTeile(d), was zur Wahl steht, und weitergabe(d) nach dem Text. Für Leitstelle, Kollegen,
+     andere Vordrucke – deshalb ohne Namen. */
   /** [Schlüssel, Beschriftung] in der Reihenfolge des Textes. */
   const WEITER = [['lage', 'Unfallzeit und -ort'], ['fz01', 'Verursacherfahrzeug'], ['person', 'Personenbeschreibung'], ['fz02', 'Beschädigtes Fahrzeug']];
   /** Fahrzeug ohne Artikel, mit allem, was bekannt ist: „Pkw VW Golf (schwarz, amtl. Kennzeichen GT-AB 123)“. */

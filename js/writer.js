@@ -173,11 +173,56 @@
       : o.fertig ? `<div class="fo-prog"><span class="fo-dots" aria-hidden="true"><i class="${o.offen ? 'on' : 'done'}"></i></span><span class="fo-pos">${esc(o.fertig)}</span></div>` : '';
     return `<div class="fo-top"><div class="fo-bar"><button type="button" class="fo-up" ${up.attr}>${ICON_BACK}<span>${esc(up.label)}</span></button><span class="fo-save" data-live="save">${saveHtml()}</span></div><div class="fo-wo"><b>${esc(name)}</b>${sub ? `<span${o.subLive ? ` data-live="${esc(o.subLive)}"` : ''}>${esc(sub)}</span>` : ''}</div>${prog}</div>${o.titel ? `<div class="fo-head"><h2 class="w-h"${o.live ? ` data-live="${esc(o.live)}"` : ''}>${esc(o.titel)}</h2>${o.lead ? `<p class="w-lead">${esc(o.lead)}</p>` : ''}</div>` : ''}`;
   }
-  /** Fuß einer Folie. back/next: { label, attr, cls?, ok?, plain? } oder null; next ist immer der eine nächste Schritt. plain = ohne Pfeil (links z. B. „Kopieren“ statt „Zurück“). */
+  /* ---------- Zum Weitergeben: unter jeder Folie der Bearbeitung ---------- */
+  /* Bietet ein Modul weiterTeile(d) → [[Schlüssel, Beschriftung]] und weitergabe(d) → Text an (Unfallflucht), steht über dem
+     Fuß jeder Folie ein Kasten: die Bausteine zum Ankreuzen, darunter der Text aus dem, was angekreuzt ist, und „Kopieren“.
+     Er steht auch in den anderen Abschnitten desselben Vorgangs (Fahrzeug- und Personenbeschreibung, Schilderungen …) –
+     gezeigt wird immer der Text der Unfallflucht. Angekreuzt ist alles, bis man etwas abwählt; unter meta.weiterOhne des
+     Abschnitts steht, was abgewählt ist. Solange es nichts weiterzugeben gibt, bleibt der Kasten weg. Zugeklappt bleibt er
+     zugeklappt, auf allen Folien und beim nächsten Öffnen. */
+  const WEITER_OHNE = 'meta.weiterOhne', WEITER_LEER = '– nichts angekreuzt –';
+  let weiterZu = false; try { weiterZu = localStorage.getItem('workoholic:weiterzu') === '1'; } catch (e) { /* egal */ }
+  const weiterKann = x => { const m = mod(x); return !!m && typeof m.weiterTeile === 'function' && typeof m.weitergabe === 'function'; };
+  /** Wessen Bausteine der Kasten zeigt: der Abschnitt selbst oder – in einem Vorgang – der Abschnitt, der welche anbietet. */
+  function weiterZiel() {
+    const d = doc(); if (!d || d.type === 'vorgang') return null;
+    if (weiterKann(d)) return d;
+    const vg = VG ? vgOf(d) : null;
+    const t = vg ? VG.teile(vg.data).find(x => x.doc && weiterKann(x.doc)) : null;
+    return t ? t.doc : null;
+  }
+  function weiterHtml() {
+    const z = weiterZiel(); if (!z) return '';
+    let o = [], txt = ''; try { const m = mod(z); o = m.weiterTeile(z.data) || []; txt = o.length ? m.weitergabe(z.data) : ''; } catch (e) { o = []; }
+    if (!o.length) return '<div class="w-weiter" data-keys="" hidden></div>';
+    const ohne = Array.isArray(getP(z.data, WEITER_OHNE)) ? getP(z.data, WEITER_OHNE) : [];
+    return `<details class="w-out w-weiter" data-keys="${esc(o.map(x => x[0]).join('|'))}"${weiterZu ? '' : ' open'}><summary>Zum Weitergeben</summary><button type="button" class="btn btn-light btn-sm w-weiter-k" data-weiter-kopie>Kopieren</button><p class="w-hint">Ankreuzen, was in den Text soll – dann kopieren. Der Wortlaut folgt dem Bericht; Fehlendes steht in [eckigen Klammern].</p><div class="w-haken" role="group" aria-label="Was soll in den Text?">${o.map(([val, lab]) => `<label class="check-line"><input type="checkbox" data-haken="${esc(val)}"${ohne.includes(val) ? '' : ' checked'}> <span>${esc(lab)}</span></label>`).join('')}</div><pre class="w-out-t">${esc(txt || WEITER_LEER)}</pre></details>`;
+  }
+  /** Kasten auf den Stand der Eingaben bringen, ohne die Folie neu zu zeichnen: Bausteine kommen dazu oder fallen weg, der Text folgt. */
+  function weiterFrisch() {
+    const el = $('.w-weiter'); if (!el) return;
+    const d = doc(), z = weiterZiel(); if (!d || !z) return;
+    if (z.id !== d.id) syncVorgang(vgOf(d)); // in einem anderen Abschnitt: was dort gerade eingetragen wurde, erst herüberholen
+    let o = []; try { o = mod(z).weiterTeile(z.data) || []; } catch (e) { return; }
+    if (o.map(x => x[0]).join('|') !== el.dataset.keys) { el.outerHTML = weiterHtml(); return; }
+    const pre = $('.w-out-t', el); if (pre) pre.textContent = mod(z).weitergabe(z.data) || WEITER_LEER;
+  }
+  let weiterTimer = null;
+  const weiterSpaeter = () => { clearTimeout(weiterTimer); weiterTimer = setTimeout(weiterFrisch, 300); };
+  /** Haken gesetzt oder entfernt: gemerkt wird, was abgewählt ist – der Text darunter folgt sofort. */
+  function weiterHaken(el) {
+    const z = weiterZiel(); if (!z) return;
+    const ohne = (Array.isArray(getP(z.data, WEITER_OHNE)) ? getP(z.data, WEITER_OHNE) : []).filter(x => x !== el.dataset.haken);
+    if (!el.checked) ohne.push(el.dataset.haken);
+    setP(z.data, WEITER_OHNE, ohne.length ? ohne : undefined);
+    const d = doc(); if (d && d.id === z.id) persist(false); else W().touch(z, false);
+    weiterFrisch();
+  }
+  /** Fuß einer Folie – darüber, wo es etwas weiterzugeben gibt, der Kasten „Zum Weitergeben“ (weiter: false = ohne ihn). back/next: { label, attr, cls?, ok?, plain? } oder null; next ist immer der eine nächste Schritt. plain = ohne Pfeil (links z. B. „Kopieren“ statt „Zurück“). */
   function fuss(o = {}) {
     const b = o.back, n = o.next;
     if (!b && !n) return '';
-    return `<div class="w-nav fo-nav">${b ? `<button type="button" class="btn btn-ghost fo-back${b.plain ? ' fo-plain' : ''}" ${b.attr}>${b.plain ? '' : ICON_BACK}<span>${esc(b.label || 'Zurück')}</span></button>` : ''}${n ? `<button type="button" class="btn ${n.cls || 'btn-accent'} fo-next" ${n.attr}><span>${esc(n.label || 'Weiter')}</span>${n.plain ? '' : n.ok ? ICON_OK : ICON_FWD}</button>` : ''}</div>`;
+    return `${o.weiter === false ? '' : weiterHtml()}<div class="w-nav fo-nav">${b ? `<button type="button" class="btn btn-ghost fo-back${b.plain ? ' fo-plain' : ''}" ${b.attr}>${b.plain ? '' : ICON_BACK}<span>${esc(b.label || 'Zurück')}</span></button>` : ''}${n ? `<button type="button" class="btn ${n.cls || 'btn-accent'} fo-next" ${n.attr}><span>${esc(n.label || 'Weiter')}</span>${n.plain ? '' : n.ok ? ICON_OK : ICON_FWD}</button>` : ''}</div>`;
   }
   /** Wohin es nach einem fertigen Abschnitt geht: nächster Abschnitt, Gesamtsachverhalt des Vorgangs oder zur Liste. */
   function danach(d) {
@@ -330,16 +375,6 @@
       case 'out': {
         const m = mod(doc()); const txt = m && typeof m[f.fn] === 'function' ? m[f.fn](d) : '';
         return `<div class="w-q full w-out"><div class="w-out-h"><span class="w-lbl">${esc(R(f.l, d, item) || 'Text')}</span><button type="button" class="btn btn-light btn-sm" data-copy-out="${esc(f.fn)}">Kopieren</button></div>${f.h ? `<p class="w-hint">${esc(R(f.h, d, item))}</p>` : ''}<pre class="w-out-t" data-fn="${esc(f.fn)}">${esc(txt || '– noch nichts erfasst –')}</pre></div>`;
-      }
-      /* Zum Weitergeben: Bausteine des Moduls zum Ankreuzen (m[f.teile](d) → [[Schlüssel, Beschriftung]]), darunter der Text
-         aus dem, was angekreuzt ist (m[f.fn](d)), und „Kopieren“. Angekreuzt ist alles, bis man etwas abwählt – unter dem
-         Pfad f.ohne steht, was abgewählt ist (bewusst kein f.k: Der Kasten ist keine Frage, er zählt weder bei „3/4
-         beantwortet“ noch beim selbsttätigen Weiterblättern mit). Solange es nichts weiterzugeben gibt, bleibt er weg. */
-      case 'weiter': {
-        const m = mod(doc()); const o = m && typeof m[f.teile] === 'function' ? m[f.teile](d) : [], pf = f.ohne;
-        if (!o.length) return `<div class="w-weiter" data-weiter="${esc(pf)}" data-keys="" hidden></div>`;
-        const ohne = Array.isArray(getP(d, pf)) ? getP(d, pf) : [], txt = typeof m[f.fn] === 'function' ? m[f.fn](d) : '';
-        return `<div class="w-q full w-out w-weiter" data-q="${esc(pf)}" data-weiter="${esc(pf)}" data-keys="${esc(o.map(x => x[0]).join('|'))}"><div class="w-out-h"><span class="w-lbl">${esc(R(f.l, d, item) || 'Zum Weitergeben')}</span><button type="button" class="btn btn-light btn-sm" data-copy-out="${esc(f.fn)}">Kopieren</button></div>${f.h ? `<p class="w-hint">${esc(R(f.h, d, item))}</p>` : ''}<div class="w-haken" role="group" aria-label="Was soll in den Text?">${o.map(([val, lab]) => `<label class="check-line"><input type="checkbox" data-haken="${esc(pf)}" data-v="${esc(val)}"${ohne.includes(val) ? '' : ' checked'}> <span>${esc(lab)}</span></label>`).join('')}</div><pre class="w-out-t" data-fn="${esc(f.fn)}" data-leer="– nichts angekreuzt –">${esc(txt || '– nichts angekreuzt –')}</pre></div>`;
       }
       /* Zusatzbaustein aus dem Schritt heraus aufnehmen (Personen- oder Fahrzeugbeschreibung): o = [[Typ, Beschriftung, Zusatz?,
          { von: wer beschreibt, an: Pfad der Liste, in die die neue Beschreibung eingetragen wird }?]] – siehe zusatzAuf() */
@@ -1044,11 +1079,8 @@
     clearTimeout(previewTimer);
     previewTimer = setTimeout(() => {
       const d = doc(); if (!d) return; const m = mod(d);
-      $$('.w-weiter').forEach(el => {
-        const st = el.closest('.w-step'), s = st && m ? m.steps.find(x => x.id === st.dataset.step) : null, f = s ? s.fields.find(x => x.t === 'weiter' && x.ohne === el.dataset.weiter) : null;
-        if (f && typeof m[f.teile] === 'function' && m[f.teile](d.data).map(x => x[0]).join('|') !== el.dataset.keys) el.outerHTML = fieldHtml(f, d.data);
-      });
-      $$('.w-out-t').forEach(el => { const fn = m && m[el.dataset.fn]; if (typeof fn === 'function') el.textContent = fn(d.data) || el.dataset.leer || '– noch nichts erfasst –'; });
+      weiterFrisch();
+      $$('.w-out-t[data-fn]').forEach(el => { const fn = m && m[el.dataset.fn]; if (typeof fn === 'function') el.textContent = fn(d.data) || '– noch nichts erfasst –'; });
       const pre = $('#wPre'); if (!pre) return; const st = $('.w-step'); if (!st) return; pre.textContent = m.preview(st.dataset.step, d.data) || '– noch nichts erfasst –';
     }, 250);
   }
@@ -1145,7 +1177,7 @@
     host.innerHTML = `${kopf(d, { up: { label: 'Zurück', attr: 'data-w="resume"' }, titel: 'Alle Folien', lead: 'Antippen springt dorthin. Die Zahl zeigt, wie viele Fragen beantwortet sind.' })}
       <ol class="w-ov">${steps.map((s, i) => { const ph = i === 0 || steps[i - 1].phase !== s.phase ? `<li class="w-ov-ph">${esc(s.phase)}</li>` : ''; const answered = s.fields.filter(f => f.k && !(f.when && !f.when(d.data))).filter(f => { const v = getP(d.data, f.k); return Array.isArray(v) ? v.length : (v && typeof v === 'object') ? Object.keys(v).length : has(v); }).length; const total = s.fields.filter(f => f.k && !(f.when && !f.when(d.data))).length; return `${ph}<li><button type="button" class="w-ov-i${i === U.step ? ' on' : ''}" data-jump="${i}"><span class="w-ov-n mono">${i + 1}</span><span class="w-ov-t"><b>${esc(R(s.title, d.data))}</b>${s.lead ? `<small>${esc(R(s.lead, d.data))}</small>` : ''}</span><span class="pill ${answered === total && total ? 'pill-lime' : answered ? 'pill-accent-soft' : 'pill-quiet'}">${answered}/${total}</span></button></li>`; }).join('')}</ol>
       ${fein(d)}
-      ${fuss({ back: { attr: 'data-w="resume"' }, next: { label: 'Zum Text', attr: 'data-w="finish"' } })}`;
+      ${fuss({ back: { attr: 'data-w="resume"' }, next: { label: 'Zum Text', attr: 'data-w="finish"' }, weiter: false })}`;
     FOLIE = d.id + '|ov'; host.style.minHeight = '';
     window.scrollTo(0, 0);
   }
@@ -1160,7 +1192,10 @@
     // Was zuletzt angetippt wurde – damit genau diese Frage beim Neuzeichnen an ihrer Stelle bleibt
     root.addEventListener('pointerdown', e => { TIPP = e.target; }, true);
     root.addEventListener('click', e => {
-      const sc = screenOf(); if (sc && sc[1].click && sc[1].click(e, screenApi(sc[0]))) return;
+      // Kasten „Zum Weitergeben“ (steht in jedem Abschnitt): Kopieren und die Ankreuzliste gehören ihm, nicht der Maske darunter
+      const wk = e.target.closest ? e.target.closest('.w-weiter') : null;
+      if (wk) { if (e.target.closest('[data-weiter-kopie]')) { const z = weiterZiel(), t = z ? mod(z).weitergabe(z.data) : ''; if (has(t)) copy(t, e.target.closest('[data-weiter-kopie]')); else W().toast('Nichts angekreuzt'); } return; }
+      const sc = screenOf(); if (sc && sc[1].click && sc[1].click(e, screenApi(sc[0]))) { weiterSpaeter(); return; }
       const sb = e.target.closest('.w-sent');
       if (sb && e.target.tagName !== 'TEXTAREA') { const ta = $('textarea', sb); if (ta) { ta.focus(); const n = ta.value.length; try { ta.setSelectionRange(n, n); } catch (er) { /* egal */ } } return; }
       const b = e.target.closest('button, [data-edit], .w-z'); if (!b) return;
@@ -1244,7 +1279,7 @@
       if (b.dataset.crewPick) { const d = doc(); if (!d) return; let c = {}; try { c = JSON.parse(b.dataset.v); } catch (er) { return; } const ck = b.dataset.crewPick; const a = (Array.isArray(getP(d.data, ck)) ? getP(d.data, ck) : []).filter(r => r && (has(r.name) || has(r.grad))); a.push({ grad: c.grad || '', name: c.name }); setP(d.data, ck, a); persist(false); renderMain(); return; }
     });
     root.addEventListener('input', e => {
-      const sc = screenOf(); if (sc && sc[1].input && sc[1].input(e, screenApi(sc[0]))) return;
+      const sc = screenOf(); if (sc && sc[1].input && sc[1].input(e, screenApi(sc[0]))) { weiterSpaeter(); return; }
       const el = e.target; if (!el.dataset || !el.dataset.k) return;
       const d = doc(); if (!d) return;
       if (el.dataset.single && /\n/.test(el.value)) { const p0 = el.selectionStart; el.value = el.value.replace(/\s*\n\s*/g, ' '); try { el.setSelectionRange(p0, p0); } catch (er) { /* egal */ } }
@@ -1293,11 +1328,12 @@
       const nx = all[all.indexOf(el) + 1];
       if (nx) nx.focus(); else el.blur();
     });
+    // Zu- oder aufgeklappt: gilt für alle Folien (toggle steigt nicht auf, deshalb beim Absteigen abfangen)
+    root.addEventListener('toggle', e => { const t = e.target; if (!t || !t.classList || !t.classList.contains('w-weiter') || t.tagName !== 'DETAILS') return; weiterZu = !t.open; try { localStorage.setItem('workoholic:weiterzu', weiterZu ? '1' : '0'); } catch (er) { /* egal */ } }, true);
     root.addEventListener('change', e => {
-      const sc = screenOf(); if (sc && sc[1].change && sc[1].change(e, screenApi(sc[0]))) return;
+      if (e.target && e.target.dataset && e.target.dataset.haken != null && e.target.closest('.w-weiter')) { weiterHaken(e.target); return; }
+      const sc = screenOf(); if (sc && sc[1].change && sc[1].change(e, screenApi(sc[0]))) { weiterSpaeter(); return; }
       const el = e.target; if (!el.dataset) return;
-      // Ankreuzliste „Zum Weitergeben“: gemerkt wird, was abgewählt ist – der Text darunter folgt sofort
-      if (el.dataset.haken) { const dh = doc(); if (!dh) return; const ohne = (Array.isArray(getP(dh.data, el.dataset.haken)) ? getP(dh.data, el.dataset.haken) : []).filter(x => x !== el.dataset.v); if (!el.checked) ohne.push(el.dataset.v); setP(dh.data, el.dataset.haken, ohne.length ? ohne : undefined); persist(false); schedulePreview(); return; }
       if (!el.dataset.k) return;
       const d = doc(); if (!d) return;
       if (el.tagName === 'SELECT') { setP(d.data, el.dataset.k, el.value || undefined); persist(false); schedulePreview(); return; }
