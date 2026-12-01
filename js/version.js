@@ -1,1 +1,1 @@
-window.WK_STAND = '20261201-0614';
+window.WK_STAND = '20261201-0707';
