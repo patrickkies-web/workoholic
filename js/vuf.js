@@ -504,43 +504,46 @@
    *      hoer (zu hören) · sicht (zu sehen oder zu spüren) · reakt (Reaktion am Steuer) · danach · gegen (spricht eher dagegen)
    *   s  'satz' = eigener Nebensatz („der Anstoß einen lauten Knall verursachte“) · 'tat' = Prädikat der Person am Steuer –
    *      mehrere verbinden sich zu einem Satz mit ihr als Subjekt („der Fahrzeugführer anhielt, ausstieg und sich den Schaden ansah“)
-   *   n  Nebensatz im Präteritum · kj derselbe in indirekter Rede („angehalten habe“, „ausgestiegen sei“) – Listen werden aufgereiht
+   *   n  Nebensatz im Präteritum – Listen werden aufgereiht
+   *   kj dasselbe als Hauptsatz in indirekter Rede, nur bei Hinweisen mit Chip (nur sie stammen aus einer Aussage):
+   *      'satz' ganz („der Anstoß habe einen lauten Knall verursacht“) · 'tat' mit dem Hilfsverb vorn („habe angehalten“,
+   *      „sei ausgestiegen“), damit Nachbarn es sich teilen können; „anschließend“ setzt nachfrage() selbst
    *   sp Verhalten, das zeigt, dass die Person den Unfall bemerkt hat: „Spätestens als er ausstieg …“ (Rang = Beweiskraft)
    *   np dasselbe als Hauptwort, wenn es kein „spätestens“ gibt („Das sofortige Abbremsen zeigt …“)
    * Die Reihenfolge der Liste ist die zeitliche Reihenfolge im Text. F = Formen der Person am Steuer (person()).
    */
   const BEMERKEN = [
-    { k: 'knall', c: 'Lauter Knall', g: 'hoer', s: 'satz', n: 'der Anstoß einen lauten Knall verursachte', kj: 'der Anstoß einen lauten Knall verursacht habe' },
-    { k: 'kratzen', c: 'Kratz- oder Schleifgeräusch', g: 'hoer', s: 'satz', n: 'beim Anstoß ein deutliches Kratz- bzw. Schleifgeräusch zu hören war', kj: 'beim Anstoß ein deutliches Kratz- bzw. Schleifgeräusch zu hören gewesen sei' },
-    { k: 'splitter', c: 'Teile splitterten, fielen ab', g: 'hoer', s: 'satz', n: 'beim Anstoß Teile hörbar absplitterten bzw. zu Boden fielen', kj: 'beim Anstoß Teile hörbar abgesplittert bzw. zu Boden gefallen seien' },
-    { k: 'alarm', c: 'Alarmanlage ging los', g: 'hoer', s: 'satz', n: 'die Alarmanlage des beschädigten Fahrzeugs auslöste', kj: 'die Alarmanlage des beschädigten Fahrzeugs ausgelöst habe' },
-    { k: 'deutlich', g: 'hoer', s: 'satz', n: 'der Anstoß deutlich wahrnehmbar war', kj: 'der Anstoß deutlich wahrnehmbar gewesen sei' },
-    { k: 'ruhig', c: 'Ruhige Umgebung', g: 'hoer', s: 'satz', n: 'es in der Umgebung ruhig war', kj: 'es in der Umgebung ruhig gewesen sei' },
-    { k: 'wackeln', c: 'Beschädigtes Fahrzeug wackelte', g: 'sicht', s: 'satz', n: 'das beschädigte Fahrzeug durch den Anstoß sichtbar ins Schaukeln geriet', kj: 'das beschädigte Fahrzeug durch den Anstoß sichtbar ins Schaukeln geraten sei' },
-    { k: 'ruck', c: 'Verursacherfahrzeug ruckte', g: 'sicht', s: 'satz', n: 'das Verursacherfahrzeug beim Anstoß sichtbar ruckte', kj: 'das Verursacherfahrzeug beim Anstoß sichtbar geruckt habe' },
-    { k: 'mehrfach', c: 'Mehrere Anstöße, Rangierversuche', g: 'sicht', s: 'satz', n: 'es zu mehreren Anstößen bzw. Rangierversuchen kam', kj: 'es zu mehreren Anstößen bzw. Rangierversuchen gekommen sei' },
-    { k: 'bremst', c: 'Bremste sofort', g: 'reakt', s: 'tat', n: 'unmittelbar nach dem Anstoß abbremste', kj: 'unmittelbar nach dem Anstoß abgebremst habe', np: 'das sofortige Abbremsen' },
-    { k: 'erschrocken', c: 'Reagierte erschrocken', g: 'reakt', s: 'tat', n: 'erschrocken reagierte', kj: 'erschrocken reagiert habe', np: 'die erschrockene Reaktion' },
-    { k: 'angehalten', c: 'Hielt an', g: 'reakt', s: 'tat', n: 'anhielt', kj: 'angehalten habe', sp: [1, F => `als ${F.er} anhielt`] },
-    { k: 'fenster', c: 'Fenster auf, sah hinaus', g: 'reakt', s: 'tat', n: ['das Fenster öffnete', 'hinaussah'], kj: ['das Fenster geöffnet habe', 'hinausgesehen habe'], sp: [3, F => `als ${F.er} das Fenster öffnete und hinaussah`] },
-    { k: 'umsehen', c: 'Sah zur Anstoßstelle', g: 'reakt', s: 'tat', n: 'sich zur Anstoßstelle umsah', kj: 'sich zur Anstoßstelle umgesehen habe', sp: [2, F => `als ${F.er} sich zur Anstoßstelle umsah`] },
-    { k: 'ausgestiegen', c: 'Stieg aus, sah sich den Schaden an', g: 'reakt', s: 'tat', n: ['anhielt', 'ausstieg', 'sich den Schaden ansah'], kj: ['angehalten habe', 'ausgestiegen sei', 'sich den Schaden angesehen habe'], sp: [6, F => `als ${F.er} ausstieg und sich den Schaden ansah`] },
-    { k: 'foto', c: 'Fotografierte den Schaden', g: 'reakt', s: 'tat', n: 'den Schaden fotografierte', kj: 'den Schaden fotografiert habe', sp: [7, F => `als ${F.er} den Schaden fotografierte`] },
-    { k: 'wischt', c: 'Wischte über die Stelle', g: 'reakt', s: 'tat', n: 'über die Schadensstelle wischte', kj: 'über die Schadensstelle gewischt habe', sp: [7, F => `als ${F.er} über die Schadensstelle wischte`] },
-    { k: 'eigenesFz', c: 'Sah sich das eigene Fahrzeug an', g: 'reakt', s: 'tat', n: 'das eigene Fahrzeug in Augenschein nahm', kj: 'das eigene Fahrzeug in Augenschein genommen habe', sp: [5, F => `als ${F.er} das eigene Fahrzeug in Augenschein nahm`] },
-    { k: 'beifahrer', c: 'Beifahrer sah nach', g: 'reakt', s: 'satz', n: 'eine mitfahrende Person ausstieg und nach dem Schaden sah', kj: 'eine mitfahrende Person ausgestiegen sei und nach dem Schaden gesehen habe', sp: [4, () => 'als die mitfahrende Person ausstieg und nach dem Schaden sah'] },
-    { k: 'beobachter', c: 'Sah sich nach Zeugen um', g: 'reakt', s: 'tat', n: 'sich nach möglichen Beobachtern umsah', kj: 'sich nach möglichen Beobachtern umgesehen habe', sp: [5, F => `als ${F.er} sich nach möglichen Beobachtern umsah`] },
-    { k: 'verweilt', g: 'reakt', s: 'tat', n: (F, e) => (e.min === 0 ? 'nur wenige Augenblicke vor Ort verblieb' : `noch ca. ${e.min} Minute${e.min === 1 ? '' : 'n'} vor Ort verblieb`), kj: (F, e) => (e.min === 0 ? 'nur wenige Augenblicke vor Ort verblieben sei' : `noch ca. ${e.min} Minute${e.min === 1 ? '' : 'n'} vor Ort verblieben sei`) },
-    { k: 'angesprochen', c: 'Angesprochen, angehupt, gerufen', g: 'reakt', s: 'tat', n: 'auf den Unfall angesprochen bzw. durch Hupen oder Rufen aufmerksam gemacht wurde', kj: 'auf den Unfall angesprochen bzw. durch Hupen oder Rufen aufmerksam gemacht worden sei', sp: [8, F => `als ${F.er} auf den Unfall aufmerksam gemacht wurde`] },
-    { k: 'aufgefordert', g: 'reakt', s: 'tat', n: (F, e) => `${e.von ? (/^(von|vom|durch)\s/i.test(e.von) ? e.von : 'durch ' + e.von) + ' ' : ''}aufgefordert wurde, am Unfallort zu bleiben, dem jedoch nicht nachkam`, kj: (F, e) => `${e.von ? (/^(von|vom|durch)\s/i.test(e.von) ? e.von : 'durch ' + e.von) + ' ' : ''}aufgefordert worden sei, am Unfallort zu bleiben, dem jedoch nicht nachgekommen sei`, sp: [9, F => `als ${F.er} aufgefordert wurde, am Unfallort zu bleiben`] },
-    { k: 'zettel', g: 'reakt', s: 'tat', n: (F, e) => `einen Zettel am beschädigten Fahrzeug hinterließ${e.text ? `, auf dem ${e.text} vermerkt war` : ''}`, kj: (F, e) => `einen Zettel am beschädigten Fahrzeug hinterlassen habe${e.text ? `, auf dem ${e.text} vermerkt gewesen sei` : ''}`, sp: [8, F => `als ${F.er} den Zettel hinterließ`] },
-    { k: 'umparken', c: 'Parkte um, setzte zurück', g: 'danach', s: 'tat', n: 'das Fahrzeug anschließend umparkte', kj: 'das Fahrzeug anschließend umgeparkt habe', sp: [4, F => `als ${F.er} das Fahrzeug umparkte`] },
-    { k: 'zuegig', c: 'Fuhr zügig davon', g: 'danach', s: 'tat', n: 'anschließend auffällig zügig davonfuhr', kj: 'anschließend auffällig zügig davongefahren sei' },
-    { k: 'weiter', g: 'danach', s: 'tat', n: 'nicht anhielt und die Fahrt unmittelbar fortsetzte', kj: 'nicht angehalten und die Fahrt unmittelbar fortgesetzt habe' },
-    { k: 'laut', c: 'Laute Umgebung', g: 'gegen', s: 'satz', n: 'es in der Umgebung laut war', kj: 'es in der Umgebung laut gewesen sei' },
-    { k: 'leicht', c: 'Nur leichte Berührung', g: 'gegen', s: 'satz', n: 'es sich nur um eine leichte Berührung handelte', kj: 'es sich nur um eine leichte Berührung gehandelt habe' },
-    { k: 'keineReakt', c: 'Keine Reaktion zu sehen', g: 'gegen', s: 'tat', n: 'keine Reaktion auf den Anstoß zeigte', kj: 'keine Reaktion auf den Anstoß gezeigt habe' },
-    { k: 'fraglich', g: 'gegen', s: 'satz', n: F => `fraglich war, ob ${F.nom} den Anstoß bemerkt hatte`, kj: F => `nicht sicher sei, ob ${F.nom} den Anstoß bemerkt habe` }
+    { k: 'knall', c: 'Lauter Knall', g: 'hoer', s: 'satz', n: 'der Anstoß einen lauten Knall verursachte', kj: 'der Anstoß habe einen lauten Knall verursacht' },
+    { k: 'kratzen', c: 'Kratz- oder Schleifgeräusch', g: 'hoer', s: 'satz', n: 'beim Anstoß ein deutliches Kratz- bzw. Schleifgeräusch zu hören war', kj: 'beim Anstoß sei ein deutliches Kratz- bzw. Schleifgeräusch zu hören gewesen' },
+    { k: 'splitter', c: 'Teile splitterten, fielen ab', g: 'hoer', s: 'satz', n: 'beim Anstoß Teile hörbar absplitterten bzw. zu Boden fielen', kj: 'beim Anstoß seien Teile hörbar abgesplittert bzw. zu Boden gefallen' },
+    { k: 'alarm', c: 'Alarmanlage ging los', g: 'hoer', s: 'satz', n: 'die Alarmanlage des beschädigten Fahrzeugs auslöste', kj: 'die Alarmanlage des beschädigten Fahrzeugs habe ausgelöst' },
+    { k: 'deutlich', g: 'hoer', s: 'satz', n: 'der Anstoß deutlich wahrnehmbar war' },
+    { k: 'ruhig', c: 'Ruhige Umgebung', g: 'hoer', s: 'satz', n: 'es in der Umgebung ruhig war', kj: 'in der Umgebung sei es ruhig gewesen' },
+    { k: 'wackeln', c: 'Beschädigtes Fahrzeug wackelte', g: 'sicht', s: 'satz', n: 'das beschädigte Fahrzeug durch den Anstoß sichtbar ins Schaukeln geriet', kj: 'das beschädigte Fahrzeug sei durch den Anstoß sichtbar ins Schaukeln geraten' },
+    { k: 'ruck', c: 'Verursacherfahrzeug ruckte', g: 'sicht', s: 'satz', n: 'das Verursacherfahrzeug beim Anstoß sichtbar ruckte', kj: 'das Verursacherfahrzeug habe beim Anstoß sichtbar geruckt' },
+    { k: 'mehrfach', c: 'Mehrere Anstöße, Rangierversuche', g: 'sicht', s: 'satz', n: 'es zu mehreren Anstößen bzw. Rangierversuchen kam', kj: 'es sei zu mehreren Anstößen bzw. Rangierversuchen gekommen' },
+    { k: 'bremst', c: 'Bremste sofort', g: 'reakt', s: 'tat', n: 'unmittelbar nach dem Anstoß abbremste', kj: 'habe unmittelbar nach dem Anstoß abgebremst', np: 'das sofortige Abbremsen' },
+    { k: 'erschrocken', c: 'Reagierte erschrocken', g: 'reakt', s: 'tat', n: 'erschrocken reagierte', kj: 'habe erschrocken reagiert', np: 'die erschrockene Reaktion' },
+    { k: 'angehalten', c: 'Hielt an', g: 'reakt', s: 'tat', n: 'anhielt', kj: 'habe angehalten', sp: [1, F => `als ${F.er} anhielt`] },
+    { k: 'fenster', c: 'Fenster auf, sah hinaus', g: 'reakt', s: 'tat', n: ['das Fenster öffnete', 'hinaussah'], kj: ['habe das Fenster geöffnet', 'habe hinausgesehen'], sp: [3, F => `als ${F.er} das Fenster öffnete und hinaussah`] },
+    { k: 'umsehen', c: 'Sah zur Anstoßstelle', g: 'reakt', s: 'tat', n: 'sich zur Anstoßstelle umsah', kj: 'habe sich zur Anstoßstelle umgesehen', sp: [2, F => `als ${F.er} sich zur Anstoßstelle umsah`] },
+    { k: 'ausgestiegen', c: 'Stieg aus, sah sich den Schaden an', g: 'reakt', s: 'tat', n: ['anhielt', 'ausstieg', 'sich den Schaden ansah'], kj: ['habe angehalten', 'sei ausgestiegen', 'habe sich den Schaden angesehen'], sp: [6, F => `als ${F.er} ausstieg und sich den Schaden ansah`] },
+    { k: 'foto', c: 'Fotografierte den Schaden', g: 'reakt', s: 'tat', n: 'den Schaden fotografierte', kj: 'habe den Schaden fotografiert', sp: [7, F => `als ${F.er} den Schaden fotografierte`] },
+    { k: 'wischt', c: 'Wischte über die Stelle', g: 'reakt', s: 'tat', n: 'über die Schadensstelle wischte', kj: 'habe über die Schadensstelle gewischt', sp: [7, F => `als ${F.er} über die Schadensstelle wischte`] },
+    { k: 'eigenesFz', c: 'Sah sich das eigene Fahrzeug an', g: 'reakt', s: 'tat', n: 'das eigene Fahrzeug in Augenschein nahm', kj: 'habe das eigene Fahrzeug in Augenschein genommen', sp: [5, F => `als ${F.er} das eigene Fahrzeug in Augenschein nahm`] },
+    { k: 'beifahrer', c: 'Beifahrer sah nach', g: 'reakt', s: 'satz', n: 'eine mitfahrende Person ausstieg und nach dem Schaden sah', kj: 'eine mitfahrende Person sei ausgestiegen und habe nach dem Schaden gesehen', sp: [4, () => 'als die mitfahrende Person ausstieg und nach dem Schaden sah'] },
+    { k: 'beobachter', c: 'Sah sich nach Zeugen um', g: 'reakt', s: 'tat', n: 'sich nach möglichen Beobachtern umsah', kj: 'habe sich nach möglichen Beobachtern umgesehen', sp: [5, F => `als ${F.er} sich nach möglichen Beobachtern umsah`] },
+    { k: 'verweilt', g: 'reakt', s: 'tat', n: (F, e) => (e.min === 0 ? 'nur wenige Augenblicke vor Ort verblieb' : `noch ca. ${e.min} Minute${e.min === 1 ? '' : 'n'} vor Ort verblieb`) },
+    { k: 'angesprochen', c: 'Angesprochen, angehupt, gerufen', g: 'reakt', s: 'tat', n: 'auf den Unfall angesprochen bzw. durch Hupen oder Rufen aufmerksam gemacht wurde', kj: 'sei auf den Unfall angesprochen bzw. durch Hupen oder Rufen aufmerksam gemacht worden', sp: [8, F => `als ${F.er} auf den Unfall aufmerksam gemacht wurde`] },
+    { k: 'aufgefordert', g: 'reakt', s: 'tat', n: (F, e) => `${e.von ? (/^(von|vom|durch)\s/i.test(e.von) ? e.von : 'durch ' + e.von) + ' ' : ''}aufgefordert wurde, am Unfallort zu bleiben, dem jedoch nicht nachkam`, sp: [9, F => `als ${F.er} aufgefordert wurde, am Unfallort zu bleiben`] },
+    { k: 'zettel', g: 'reakt', s: 'tat', n: (F, e) => `einen Zettel am beschädigten Fahrzeug hinterließ${e.text ? `, auf dem ${e.text} vermerkt war` : ''}`, sp: [8, F => `als ${F.er} den Zettel hinterließ`] },
+    { k: 'umparken', c: 'Parkte um, setzte zurück', g: 'danach', s: 'tat', n: 'das Fahrzeug anschließend umparkte', kj: 'habe das Fahrzeug umgeparkt', sp: [4, F => `als ${F.er} das Fahrzeug umparkte`] },
+    { k: 'zuegig', c: 'Fuhr zügig davon', g: 'danach', s: 'tat', n: 'anschließend auffällig zügig davonfuhr', kj: 'sei auffällig zügig davongefahren' },
+    { k: 'weiter', g: 'danach', s: 'tat', n: 'nicht anhielt und die Fahrt unmittelbar fortsetzte' },
+    { k: 'laut', c: 'Laute Umgebung', g: 'gegen', s: 'satz', n: 'es in der Umgebung laut war', kj: 'in der Umgebung sei es laut gewesen' },
+    { k: 'leicht', c: 'Nur leichte Berührung', g: 'gegen', s: 'satz', n: 'es sich nur um eine leichte Berührung handelte', kj: 'es habe sich nur um eine leichte Berührung gehandelt' },
+    { k: 'keineReakt', c: 'Keine Reaktion zu sehen', g: 'gegen', s: 'tat', n: 'keine Reaktion auf den Anstoß zeigte', kj: 'habe keine Reaktion auf den Anstoß gezeigt' },
+    { k: 'fraglich', g: 'gegen', s: 'satz', n: F => `fraglich war, ob ${F.nom} den Anstoß bemerkt hatte` }
   ];
   const BEM = Object.fromEntries(BEMERKEN.map(b => [b.k, b]));
   const BEM_GRUPPE = [['hoer', 'Zu hören'], ['sicht', 'Zu sehen oder zu spüren'], ['reakt', 'Reaktion am Steuer'], ['danach', 'Danach'], ['gegen', 'Spricht eher dagegen']];
@@ -2189,18 +2192,49 @@
   const absatz = T => T.filter(Boolean).reduce((s, t, k, A) => (k ? s + (/\n/.test(A[k - 1]) || /\n/.test(t) ? '\n\n' : '\n') + t : t), '');
 
   /* ---------- Gezielte Nachfrage: Woran musste die Person am Steuer den Unfall bemerken? ---------- */
+  /** Handlungen hintereinander – Nachbarn mit demselben Hilfsverb teilen es sich: „habe abgebremst und angehalten“, dann „sei ausgestiegen“. */
+  const hvGruppen = T => T.reduce((G, t) => { const i = t.indexOf(' '), hv = t.slice(0, i), g = G[G.length - 1]; if (g && g.hv === hv) g.L.push(t.slice(i + 1)); else G.push({ hv, L: [t.slice(i + 1)] }); return G; }, []);
+  /** Hat die letzte Gruppe mehrere Glieder, schließt ihr „und“ die Reihe; davor trennt nur das Komma. */
+  const hvText = G => { const T = G.map(g => `${g.hv} ${joinList(g.L)}`); return G.length > 1 && G[G.length - 1].L.length > 1 ? T.join(', ') : joinList(T); };
   /**
-   * „Auf gezielte Nachfrage gab sie an, dass der Anstoß einen lauten Knall verursacht habe und der Fahrzeugführer angehalten
-   * habe, ausgestiegen sei und sich den Schaden angesehen habe.“ – was schon in der Aussage steht, wird nicht wiederholt.
+   * Indirekte Rede in Hauptsätzen, nach dem Ablauf gegliedert – erst, was zu hören und zu sehen war, dann die Reaktion am
+   * Steuer, dann das Wegfahren: „Auf gezielte Nachfrage gab sie an, der Anstoß habe einen lauten Knall verursacht. Der
+   * Fahrzeugführer habe unmittelbar nach dem Anstoß abgebremst und angehalten, sei ausgestiegen und habe sich den Schaden
+   * angesehen. Anschließend sei er auffällig zügig davongefahren.“ So endet nicht jeder Teilsatz auf „habe“ oder „sei“.
+   * Die Reihenfolge folgt der Liste BEMERKEN, nicht dem Antippen. Was schon in der Aussage steht, wird nicht wiederholt.
    */
   function nachfrage(x, keys, text, er) {
-    const schon = new Set(C.bemerkenAus(text));
-    const E = arr(keys).map(k => C.BEM[k]).filter(b => b && b.c && !schon.has(b.k));
+    const schon = new Set(C.bemerkenAus(text)), wahl = new Set(arr(keys));
+    const E = C.BEMERKEN.filter(b => b.c && wahl.has(b.k) && !schon.has(b.k));
     if (!E.length) return '';
-    const F = x.f;
-    const teil = L => { const S = L.filter(b => b.s === 'satz').map(b => form(b.kj, F)), T = ordne(uniq(L.filter(b => b.s === 'tat').flatMap(b => liste(form(b.kj, F))))); if (T.length) S.push(`${F.nom} ${joinList(T)}`); return joinList(S); };
-    const pro = E.filter(b => b.g !== 'gegen'), con = E.filter(b => b.g === 'gegen');
-    return P(pro.length ? `Auf gezielte Nachfrage gab ${er} an, dass ${teil(pro)}.` : '', con.length ? `${pro.length ? 'Einschränkend' : 'Auf gezielte Nachfrage'} gab ${er} an, dass ${teil(con)}.` : '');
+    const F = x.f, wieder = F.er !== er ? F.er : dies(F); // zweite Nennung: „er“ – „dieser“, wenn „er“ auch die aussagende Person sein könnte
+    const saetze = L => L.filter(b => b.s === 'satz').map(b => form(b.kj, F));
+    const taten = L => ordne(uniq(L.filter(b => b.s === 'tat').flatMap(b => liste(form(b.kj, F)))));
+    const pro = E.filter(b => b.g !== 'gegen'), con = E.filter(b => b.g === 'gegen'), S = [];
+    if (pro.length) {
+      const spaeter = b => b.g === 'reakt' || b.g === 'danach';
+      const hoer = saetze(pro.filter(b => b.g === 'hoer')), sicht = saetze(pro.filter(b => b.g !== 'hoer' && !spaeter(b))), W = [...hoer, ...sicht];
+      const R = taten(pro.filter(b => b.g !== 'danach')), D = taten(pro.filter(b => b.g === 'danach')), N = saetze(pro.filter(spaeter));
+      const dann = D.map((t, i) => (i ? t : t.replace(' ', ' anschließend '))); // im selben Satz: „sei anschließend … davongefahren“
+      let wer = F.nom;
+      if (W.length === 1 && R.length + D.length === 1 && !N.length) S.push(`${W[0]} und ${wer} ${R[0] || dann[0]}`);
+      else {
+        if (W.length > 3 && hoer.length && sicht.length) S.push(joinList(hoer), joinList(sicht)); else if (W.length) S.push(joinList(W));
+        if (R.length === 1 && D.length === 1 && !N.length) S.push(`${wer} ${hvText(hvGruppen([R[0], dann[0]]))}`);
+        else {
+          if (R.length) {
+            // Ein einzelnes Glied nach einer Reihe bekäme „… und … und sei …“ – es steht dann als eigener Satz
+            const G = hvGruppen(R), allein = G.length > 1 && G[G.length - 1].L.length === 1 && G[G.length - 2].L.length > 1;
+            S.push(`${wer} ${hvText(allein ? G.slice(0, -1) : G)}`); wer = wieder;
+            if (allein) { S.push(`${wer} ${hvText(G.slice(-1))}`); if (wer !== F.er) wer = F.nom; } // nicht zweimal „dieser“ hintereinander
+          }
+          if (N.length) { S.push(...N); wer = F.nom; }
+          if (D.length) S.push(S.length ? `anschließend ${hvText(hvGruppen(D)).replace(' ', ` ${wer} `)}` : `${wer} ${hvText(hvGruppen(dann))}`);
+        }
+      }
+    }
+    const kT = taten(con), K = [...saetze(con), ...(kT.length ? [`${F.nom} ${hvText(hvGruppen(kT))}`] : [])];
+    return P(S.length ? `Auf gezielte Nachfrage gab ${er} an, ${S.map((s, i) => (i ? cap(s) : s)).join('. ')}.` : '', K.length ? `${pro.length ? 'Einschränkend' : 'Auf gezielte Nachfrage'} gab ${er} an, ${joinList(K)}.` : '');
   }
 
   /* ---------- Zeugen (nur, wenn es welche gibt) ---------- */
