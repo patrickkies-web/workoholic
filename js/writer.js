@@ -219,16 +219,20 @@
     // Mit Phasen (lange Abfragen): je Phase ein Stück, so breit wie sie Folien hat – erledigt · hier (anteilig gefüllt) · offen.
     // Sonst ab 30 Folien ein Balken (die Punkte wären nur noch Striche), darunter ein Punkt je Folie.
     const ph = pos && Array.isArray(o.phasen) && o.phasen.length > 1 ? o.phasen : null;
+    // marken (ein Punkt je Folie): Klasse für Folien, an denen man schon vorbei ist – 'offen' = dort fehlt noch eine Pflichtangabe, sonst erledigt
+    const marke = k => (Array.isArray(o.marken) && /^[a-z]+$/.test(String(o.marken[k] || '')) ? o.marken[k] : '');
     let vor = 0;
     const dots = !pos ? '' : ph ? ph.map(([pn, n]) => { const a = vor; vor += n; const k = pos[0] - 1, cls = k >= vor ? 'done' : k >= a ? 'on' : ''; return `<i class="${cls}" style="flex:${n} 1 0${cls === 'on' ? `;--f:${Math.round((k - a + 1) / n * 100)}%` : ''}" title="${esc(pn)}"></i>`; }).join('')
       : pos[1] > 30 ? `${pos[0] > 1 ? `<i class="done" style="flex:${pos[0] - 1}"></i>` : ''}<i class="on" style="flex:0 0 10px"></i>${pos[1] > pos[0] ? `<i style="flex:${pos[1] - pos[0]}"></i>` : ''}`
-      : Array.from({ length: pos[1] }, (x, k) => `<i class="${k < pos[0] - 1 ? 'done' : k === pos[0] - 1 ? 'on' : ''}"></i>`).join('');
-    const tag = pos && o.jump ? ['button type="button" data-w="overview" aria-label="Alle Folien anzeigen"', 'button'] : ['div', 'div'];
+      : Array.from({ length: pos[1] }, (x, k) => `<i class="${k < pos[0] - 1 ? (marke(k) || 'done') : k === pos[0] - 1 ? 'on' : ''}"></i>`).join('');
+    // jump: der Balken öffnet „Alle Folien“ des Assistenten; jumpAttr: eigene Übersicht eines Moduls mit Maske (z. B. data-sd="ov")
+    const springt = !!pos && (!!o.jump || !!o.jumpAttr);
+    const tag = springt ? [`button type="button" ${o.jumpAttr || 'data-w="overview"'} aria-label="Alle Folien anzeigen"`, 'button'] : ['div', 'div'];
     // Wo bin ich: in einem Vorgang aus mehreren Abschnitten sagt es die Leiste (der eigene Abschnitt ist hervorgehoben) –
     // der Zusatz (Phase, „Beschreibung 1 von 2“) steht dann links über dem Balken, die Zählung rechts, der Balken darunter
     // in voller Breite. Steht der Abschnitt für sich, bleibt es bei Name + Zusatz und dem Balken mit der Zählung daneben.
     const subHtml = sub ? `<span class="fo-sub"${o.subLive ? ` data-live="${esc(o.subLive)}"` : ''}>${esc(sub)}</span>` : '';
-    const zaehl = pos ? `<span class="fo-pos">Folie ${pos[0]} von ${pos[1]}${o.jump ? '<em>Alle</em>' : ''}</span>` : o.fertig ? `<span class="fo-pos">${esc(o.fertig)}</span>` : '';
+    const zaehl = pos ? `<span class="fo-pos">Folie ${pos[0]} von ${pos[1]}${springt ? '<em>Alle</em>' : ''}</span>` : o.fertig ? `<span class="fo-pos">${esc(o.fertig)}</span>` : '';
     const balken = pos ? `<span class="fo-dots${ph ? ' ph' : ''}" aria-hidden="true">${dots}</span>` : o.fertig ? `<span class="fo-dots" aria-hidden="true"><i class="${o.offen ? 'on' : 'done'}"></i></span>` : '';
     const prog = !balken ? '' : leiste ? `<${tag[0]} class="fo-prog breit">${subHtml || '<span class="fo-sub"></span>'}${zaehl}${balken}</${tag[1]}>` : `<${tag[0]} class="fo-prog">${balken}${zaehl}</${tag[1]}>`;
     const wo = leiste ? `${leiste}${subHtml && !balken ? `<div class="fo-wo">${subHtml}</div>` : ''}` : `<div class="fo-wo"><b>${esc(name)}</b>${subHtml}</div>`;

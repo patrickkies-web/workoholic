@@ -1035,47 +1035,59 @@
   }
 
   /* ======================= Pflichtangaben ======================= */
-  function offen(d) {
+  /** Offene Pflichtangaben mit ihrem Ort: [Text, Folie, Frage (data-q)] – „Nachtragen“, die Übersicht „Alle Folien“ und der
+   *  Fortschritt wissen damit, wo etwas fehlt. Reihenfolge und Wortlaut wie bisher in offen(). */
+  function offenListe(d) {
     const m = [], b = d.bsm || {}, art = wvArt(d), gs = d.gs || {}, a = adrOf(d);
-    if (!has(gs.nachname)) m.push('Nachname der geschädigten Person');
-    if (!has(getPath(d, 'bs.nachname'))) m.push('Nachname der beschuldigten Person');
+    const p = (t, f, q) => { m.push([t, f, q || '']); };
+    if (!has(gs.nachname)) p('Nachname der geschädigten Person', 'bet', 'gs');
+    if (!has(getPath(d, 'bs.nachname'))) p('Nachname der beschuldigten Person', 'bet', 'bs');
     if (!verlWo(d)) {
-      if (!['nein', 'schmerz', 'ja'].includes(gs.verl)) m.push('Verletzungen der geschädigten Person');
-      else { const C = SCH(); if (C) m.push(...C.verlFehlt(gs)); }
+      if (!['nein', 'schmerz', 'ja'].includes(gs.verl)) p('Verletzungen der geschädigten Person', 'verl');
+      else { const C = SCH(); if (C) for (const t of C.verlFehlt(gs)) p(t, 'verl'); }
     }
-    if (!d.mitEs && !getPath(d, 'ein.bsDa')) m.push('Beschuldigte Person vor Ort?'); // mitEs: steht schon in der „Eintreffsituation“ des Vorgangs
-    if (!has(a.strasse)) m.push('Anschrift des Tatorts');
-    if (!gebOf(wOf(d))) m.push('Gebäude');
-    kinderOf(d).forEach((k, i) => { const n = kindName(k) || `Kind ${i + 1}`; if (!has(k.vorname)) m.push(`Kind ${i + 1}: Vorname`); if (!has(k.alter)) m.push(`${n}: Alter`); if (!arr(k.von).length) m.push(`${n}: Kind von wem?`); });
-    if (!saWo(d) && !gs.sa) m.push('Strafantrag');
-    if (!gs.aussage) m.push('Aussagebereitschaft');
-    if (!art) m.push('Wohnungsverweisung / Rückkehrverbot');
+    if (!d.mitEs && !getPath(d, 'ein.bsDa')) p('Beschuldigte Person vor Ort?', 'anw', 'bsda'); // mitEs: steht schon in der „Eintreffsituation“ des Vorgangs
+    if (!has(a.strasse)) p('Anschrift des Tatorts', 'ort', 'ort.adr');
+    if (!gebOf(wOf(d))) p('Gebäude', 'ort', 'geb');
+    kinderOf(d).forEach((k, i) => { const n = kindName(k) || `Kind ${i + 1}`, q = `kind${i}`; if (!has(k.vorname)) p(`Kind ${i + 1}: Vorname`, 'anw', q); if (!has(k.alter)) p(`${n}: Alter`, 'anw', q); if (!arr(k.von).length) p(`${n}: Kind von wem?`, 'anw', q); });
+    if (!saWo(d) && !gs.sa) p('Strafantrag', 'sa');
+    if (!gs.aussage) p('Aussagebereitschaft', 'sa', 'aussage');
+    if (!art) p('Wohnungsverweisung / Rückkehrverbot', 'bs1', 'wv');
     if (art === 'wvrv' || art === 'rv') {
-      if (!has(b.zg)) m.push('Zwangsgeld angedroht?');
-      if (!b.auf) m.push('Aufenthalt / Zustellung');
-      if (b.auf === 'anschrift' && !has(getPath(d, 'bsm.aufAdr.strasse')) && !has(b.aufStr)) m.push('Anschrift für die Zeit des Rückkehrverbots');
-      if (b.auf === 'keine' && !has(b.wache)) m.push('Dienststelle für die Hinterlegung');
-      if (progLeer(d)) m.push('Gefahrenprognose');
+      if (!has(b.zg)) p('Zwangsgeld angedroht?', 'bs1', 'zg');
+      if (!b.auf) p('Aufenthalt / Zustellung', 'bs2', 'auf');
+      if (b.auf === 'anschrift' && !has(getPath(d, 'bsm.aufAdr.strasse')) && !has(b.aufStr)) p('Anschrift für die Zeit des Rückkehrverbots', 'bs2', 'auf');
+      if (b.auf === 'keine' && !has(b.wache)) p('Dienststelle für die Hinterlegung', 'bs2', 'auf');
+      if (progLeer(d)) p('Gefahrenprognose', 'pgN', 'naehe');
       else {
         const pg = pgOf(d);
-        if (!pg.vor) m.push('Gefahrenprognose: gleichgelagerte Sachverhalte bekannt?');
-        if (!arr(pg.rp).length && !arr(pg.rz).includes('alk')) m.push('Gefahrenprognose: Hinweise auf Alkohol oder Drogen?');
-        if (!pg.geld) m.push('Gefahrenprognose: finanzielle Engpässe?');
+        if (!pg.vor) p('Gefahrenprognose: gleichgelagerte Sachverhalte bekannt?', 'pgV', 'vor');
+        if (!arr(pg.rp).length && !arr(pg.rz).includes('alk')) p('Gefahrenprognose: Hinweise auf Alkohol oder Drogen?', 'pgR', 'rp');
+        if (!pg.geld) p('Gefahrenprognose: finanzielle Engpässe?', 'pgR', 'geld');
       }
     }
-    if (kinderN(d) && !arr(getPath(d, 'sonst.kind')).length && !getPath(d, 'sonst.schlafen')) m.push('Zustand der Kinder');
+    if (kinderN(d) && !arr(getPath(d, 'sonst.kind')).length && !getPath(d, 'sonst.schlafen')) p('Zustand der Kinder', 'sonst', 'skind');
     return m;
   }
+  function offen(d) { return offenListe(d).map(x => x[0]); }
 
   function title(d) { const f = famOf(d) || str(getPath(d, 'gs.nachname')); return f ? `Häusliche Gewalt – Familie ${f}` : 'Häusliche Gewalt'; }
   function subtitle(d) { const a = adrOf(d), s = [str(a.strasse), str(a.hausnr)].filter(Boolean).join(' '); const w = wvArt(d); return [s || 'Tatort offen', w === 'wvrv' ? 'Wohnungsverweisung' : w === 'rv' ? 'Rückkehrverbot' : w === 'keine' ? 'ohne § 34a' : '§ 34a offen'].join(' · '); }
   function pill(d) { const n = offen(d).length; return n ? `${n} offen` : 'bereit'; }
 
   /* ======================= Maske ======================= */
-  const V = { id: null, s: 'mask', f: 'bet', focus: '', auf: new Set() }; // auf: Übernahmen, die zum Ändern aufgeklappt sind
+  // auf: Übernahmen, die zum Ändern aufgeklappt sind · focus: Frage, zu der gesprungen wird · vor: Textvorschau ganz gezeigt · txt: zuletzt gezeigter Text je Vorschau, alt: der Stand beim Zeichnen davor
+  const V = { id: null, s: 'mask', f: 'bet', focus: '', auf: new Set(), vor: false, txt: {}, alt: {} };
   /** Antworten, die sich ausschließen: wer die eine antippt, wählt die andere ab. */
   const EXKL = { 'prog.f': { ehe: ['paar'], paar: ['ehe'] }, 'prog.rp': { keine: ['alk', 'btm'], alk: ['keine'], btm: ['keine'] } };
   const folien = d => { const a = wvArt(d); return ['bet', ...(verlWo(d) ? [] : ['verl']), 'ort', 'anw', 'tuer', 'wohn', 'verh', 'sa', 'gs', 'bs1', ...(a === 'wvrv' || a === 'rv' ? ['bs2'] : []), ...PG_FOLIEN, 'sonst']; };
+  /** Kurze Namen der Folien für die Übersicht „Alle Folien“ – jeweils [Phase, Name]. */
+  const FOLIE_KURZ = { bet: ['Erstabfragen', 'Beteiligte'], verl: ['Erstabfragen', 'Verletzungen'], ort: ['Erstabfragen', 'Anschrift und Gebäude'], anw: ['Erstabfragen', 'Wer war in der Wohnung?'], tuer: ['Erstabfragen', 'Tür und Zutritt'], wohn: ['Erstabfragen', 'Zustand der Wohnung'], verh: ['Erstabfragen', 'Verhalten der geschädigten Person'], sa: ['Erstabfragen', 'Strafantrag und Aussagebereitschaft'],
+    gs: ['Maßnahmen', 'Hinweise an die geschädigte Person'], bs1: ['Maßnahmen', 'Wohnungsverweisung und Rückkehrverbot'], bs2: ['Maßnahmen', 'Gegenstände, Schlüssel und Aufenthalt'],
+    pgN: ['Gefahrenprognose', 'Räumliche Nähe'], pgV: ['Gefahrenprognose', 'Vorgeschichte'], pgT: ['Gefahrenprognose', 'Gewaltbereitschaft'], pgR: ['Gefahrenprognose', 'Alkohol, Drogen und Geld'], pgO: ['Gefahrenprognose', 'Lage der geschädigten Person'], pgE: ['Gefahrenprognose', 'Prognose und Begründung'],
+    sonst: ['Abschluss', 'Maßnahmen/Sonstiges'] };
+  /** Offene Pflichtangaben je Folie: { Folie: [[Text, Folie, Frage], …] }. */
+  function offenJe(d) { const F = folien(d), o = {}; for (const x of offenListe(d)) { const f = F.includes(x[1]) ? x[1] : F[0]; (o[f] = o[f] || []).push(x); } return o; }
   const $ = s => document.querySelector(s);
   /** ab: zweites Tippen hebt die Auswahl wieder auf */
   const seg = (path, cur, opts, cls = 'w-seg', ab = false) => `<div class="${cls}" role="group">${opts.map(([v, l]) => `<button type="button" class="${cls === 'w-seg' ? 'w-opt' : 'chip'}" data-sd="set" data-p="${esc(path)}" data-v="${esc(v)}"${ab ? ' data-ab="1"' : ''} aria-pressed="${String(cur === v)}">${esc(l)}</button>`).join('')}</div>`;
@@ -1083,7 +1095,32 @@
   const tog = (path, on, label) => `<button type="button" class="chip" data-sd="tog" data-p="${esc(path)}" aria-pressed="${String(!!on)}">${esc(label)}</button>`;
   const textIn = (id, path, val, ph, max = 240, mode = '') => `<input class="input" id="${id}" data-sk="${esc(path)}" value="${esc(val || '')}" placeholder="${esc(ph)}" autocomplete="off" spellcheck="${max > 120 ? 'true' : 'false'}" maxlength="${max}"${mode ? ` inputmode="${mode}"` : ''}>`;
   const satz = (pre, inner) => `<div class="sd-inl"><span class="w-hint">${pre}</span>${inner}</div>`;
-  const out = (k, txt, lbl = 'So steht es da') => `<div class="w-q"><div class="w-out"><div class="w-out-h"><span class="w-lbl">${esc(lbl)}</span>${TEXTE[k] ? `<button type="button" class="btn btn-light btn-sm" data-sd="copy" data-k="${k}">Kopieren</button>` : ''}</div><pre class="w-out-t" data-live="${k}">${esc(txt || '– noch nichts erfasst –')}</pre></div></div>`;
+  const LEER = '– noch nichts erfasst –';
+  /** Was hat sich am Text geändert? Gemeinsamer Anfang und gemeinsames Ende, auf ganze Wörter erweitert → [davor, neu, danach]. */
+  function teilen(alt, neu) {
+    if (alt == null || alt === neu || !neu) return [neu || '', '', ''];
+    const n = Math.min(alt.length, neu.length); let a = 0, e = 0;
+    while (a < n && alt[a] === neu[a]) a++;
+    while (e < n - a && alt[alt.length - 1 - e] === neu[neu.length - 1 - e]) e++;
+    let bis = neu.length - e;
+    // Grenze mitten im Wort: bis zum Wortanfang zurück bzw. zum Wortende vor; Leerraum am Rand gehört nicht zur Markierung
+    while (a > 0 && a < neu.length && /\S/.test(neu[a - 1]) && /\S/.test(neu[a])) a--;
+    while (bis > 0 && bis < neu.length && /\S/.test(neu[bis - 1]) && /\S/.test(neu[bis])) bis++;
+    while (a < bis && /\s/.test(neu[a])) a++;
+    while (bis > a && /\s/.test(neu[bis - 1])) bis--;
+    return [neu.slice(0, a), neu.slice(a, bis), neu.slice(bis)];
+  }
+  /** Text der Vorschau als HTML – die Stelle, die sich seit dem letzten Zeichnen geändert hat, steht in <mark> (ruhig = ohne Aufleuchten, beim Tippen). */
+  function vorschauHtml(k, txt, ruhig) {
+    // Beim Zeichnen gilt der Stand vor diesem Zeichnen (V.alt) – mehrere Folien teilen sich einen Text und werden alle gebaut;
+    // beim Tippen (ruhig) der zuletzt gezeigte.
+    const t = txt || '', [vor, neu, nach] = teilen((ruhig ? V.txt : V.alt)[k], t);
+    V.txt[k] = t;
+    return t ? `${esc(vor)}${neu ? `<mark${ruhig ? ' class="ruhig"' : ''}>${esc(neu)}</mark>` : ''}${esc(nach)}` : esc(LEER);
+  }
+  /** Textvorschau einer Folie: klebt über „Zurück / Weiter“, damit man beim Antippen sieht, was entsteht. Eingeklappt zwei Zeilen
+   *  an der Stelle der letzten Änderung, „Ganz zeigen“ klappt auf. Ohne Text steht sie still am Ende der Folie. */
+  const out = (k, txt, lbl = 'So steht es da') => `<div class="w-q hg-out${txt ? '' : ' leer'}${V.vor ? ' auf' : ''}" data-q="out_${k}"><div class="w-out"><div class="w-out-h"><span class="w-lbl">${esc(lbl)}</span><span class="hg-out-k"><button type="button" class="link" data-sd="vor">${V.vor ? 'Einklappen' : 'Ganz zeigen'}</button>${TEXTE[k] ? `<button type="button" class="btn btn-light btn-sm" data-sd="copy" data-k="${k}">Kopieren</button>` : ''}</span></div><pre class="w-out-t" data-live="${k}">${vorschauHtml(k, txt)}</pre></div></div>`;
   /** Zuletzt benutzte Werte eines Feldes aus anderen Vorgängen dieses Moduls. */
   const zuletzt = (api, path, extra = []) => [...new Set([...api.docs().filter(x => x && x.type === 'hgv' && x.id !== api.d.id).sort((a, b) => (b.u || 0) - (a.u || 0)).map(x => str(getPath(x.data, path))).filter(Boolean), ...extra])].slice(0, 4);
   const vorschlag = (path, vals, cur) => (vals.length ? `<div class="w-chips sd-sugg">${vals.map(v => `<button type="button" class="chip sm" data-sd="set" data-p="${esc(path)}" data-v="${esc(v)}" aria-pressed="${String(str(cur) === v)}">${esc(v)}</button>`).join('')}</div>` : '');
@@ -1109,6 +1146,7 @@
   }
 
   function maskHtml(d, api) {
+    V.alt = { ...V.txt }; // Stand der Textvorschauen vor diesem Zeichnen: was sich dagegen ändert, wird markiert
     const data = d.data, G = P(data, 'gs'), B = P(data, 'bs'), e = data.ein || {}, o = data.ort || {}, m = data.bsm || {}, pr = data.prog || {}, s = data.sonst || {};
     const art = wvArt(data), wv = art === 'wvrv' || art === 'rv';
     /* Im Vorgang: Was aus „Allgemeines“ und der Eintreffsituation übernommen ist (data.vgv), steht als Zeile mit „Ändern“ da,
@@ -1301,20 +1339,35 @@
       pgE: ['Prognose und Begründung', 'Gefahrenprognose 6/6 · Was erfasst ist, wird zur Begründung, warum Wohnungsverweisung und Rückkehrverbot unerlässlich sind.', pgE],
       sonst: ['Maßnahmen/Sonstiges', '', sonst]
     }[V.f];
-    return `${api.kopf({ pos: [i + 1, F.length], jump: false, titel: SEITE[0], lead: SEITE[1] })}
+    /* Fortschritt: Folien, an denen man vorbei ist, sind nur grün, wenn dort keine Pflichtangabe mehr fehlt (sonst „offen“).
+       Ein Tipp auf den Balken öffnet „Alle Folien“. „Weiter“ nennt, wie viele Pflichtangaben auf dieser Folie fehlen. */
+    const je = offenJe(data), hier = (je[V.f] || []).length;
+    return `${api.kopf({ pos: [i + 1, F.length], jumpAttr: 'data-sd="ov"', marken: F.map(f => (je[f] ? 'offen' : '')), titel: SEITE[0], lead: SEITE[1] })}
       <div class="w-grid sd-grid">${SEITE[2]}</div>
-      ${api.fuss({ back: i ? { attr: 'data-sd="pf" data-v="-1"' } : null, next: last ? { label: 'Fertig', attr: 'data-sd="text"', ok: true } : { attr: 'data-sd="pf" data-v="1"' } })}`;
+      ${api.fuss({ back: i ? { attr: 'data-sd="pf" data-v="-1"' } : null, next: last ? { label: 'Fertig', attr: 'data-sd="text"', ok: true } : { label: hier ? `Weiter · ${hier} offen` : '', attr: 'data-sd="pf" data-v="1"' } })}`;
+  }
+
+  /** Übersicht „Alle Folien“: antippen springt dorthin; je Folie steht, welche Pflichtangabe dort noch fehlt. */
+  function ovHtml(d, api) {
+    const data = d.data, F = folien(data), je = offenJe(data), n = offenListe(data).length;
+    const li = F.map((f, i) => {
+      const [ph, t] = FOLIE_KURZ[f] || ['', f], o = je[f] || [], neuePh = i === 0 || (FOLIE_KURZ[F[i - 1]] || [])[0] !== ph;
+      return `${neuePh ? `<li class="w-ov-ph">${esc(ph)}</li>` : ''}<li><button type="button" class="w-ov-i${f === V.f ? ' on' : ''}" data-sd="geh" data-f="${f}"${o.length ? ` data-q="${esc(o[0][2])}"` : ''}><span class="w-ov-n mono">${i + 1}</span><span class="w-ov-t"><b>${esc(t)}</b>${o.length ? `<small>${esc(o.map(x => x[0]).join(', '))}</small>` : ''}</span>${o.length ? `<span class="pill pill-accent-soft">${o.length} offen</span>` : ''}</button></li>`;
+    }).join('');
+    return `${api.kopf({ up: { label: 'Zurück', attr: 'data-sd="mask"' }, titel: 'Alle Folien', lead: n ? `Antippen springt dorthin. Noch offen: ${n} ${n === 1 ? 'Pflichtangabe' : 'Pflichtangaben'}.` : 'Antippen springt dorthin. Alle Pflichtangaben sind erfasst.' })}
+      <ol class="w-ov">${li}</ol>
+      ${api.fuss({ back: { attr: 'data-sd="mask"' }, next: { label: 'Zum Text', attr: 'data-sd="text"' }, weiter: false })}`;
   }
 
   /** Abschluss: alle Abschnitte mit ihren Nummern, einzeln oder zusammen zu kopieren. */
   function textHtml(d, api) {
-    const data = d.data, miss = offen(data);
+    const data = d.data, liste = offenListe(data), miss = liste.map(x => x[0]);
     const nums = ABSCHNITTE.map(([k, l]) => `<div class="hg-nr"><label class="w-hint" for="hgNr_${k}">${esc(l.replace(' gegenüber der geschädigten Person', ' (geschädigt)').replace(' gegenüber der beschuldigten Person', ' (beschuldigt)'))}</label><input class="input mono" id="hgNr_${k}" data-sk="nr.${k}" value="${esc(nrOf(data, k))}" inputmode="decimal" maxlength="6"></div>`).join('');
     const vg = typeof api.ctx === 'function' ? api.ctx() : null;
     const blocks = ABSCHNITTE.map(([k]) => `<div class="w-q"><div class="w-out"><div class="w-out-h"><span class="w-lbl">${esc(`${nrOf(data, k)} ${titel(data, k)}`.trim())}${k === 'ein' && data.mitEs ? ' <i class="w-hint-i">wird im Vorgang dort angehängt</i>' : ''}</span><button type="button" class="btn btn-light btn-sm" data-sd="copy" data-k="${k}">Kopieren</button></div><pre class="w-out-t" data-live="${k}">${esc(TEXTE[k](data) || '– noch nichts erfasst –')}</pre></div></div>`).join('');
     return `${api.kopf({ fertig: miss.length ? `Fertig · ${miss.length} offen` : 'Fertig', offen: miss.length > 0, titel: 'So steht es im Text' })}
       <div class="w-grid sd-grid">
-        ${miss.length ? `<div class="w-q"><div class="w-warn fo-warn"><span>Noch offen: ${esc(miss.join(', '))}.</span><button type="button" class="btn btn-ghost btn-sm" data-sd="mask">Nachtragen</button></div></div>` : ''}
+        ${miss.length ? `<div class="w-q"><div class="w-warn hg-off"><div class="fo-warn"><span>Noch offen – antippen springt zur Angabe:</span><button type="button" class="btn btn-ghost btn-sm" data-sd="geh" data-f="${liste[0][1]}" data-q="${esc(liste[0][2])}">Nachtragen</button></div><div class="w-chips">${liste.map(x => `<button type="button" class="chip sm" data-sd="geh" data-f="${x[1]}" data-q="${esc(x[2])}">${esc(x[0])}</button>`).join('')}</div></div></div>` : ''}
         ${blocks}
         ${vg && vg.nrAuto ? '' : `<div class="w-q" data-q="nrs"><span class="w-lbl">Nummern der Abschnitte (wie in der Vorlage: 1 Einsatzanlass und 3 Schilderungen kommen aus den eigenen Abschnitten)</span><div class="hg-nrs">${nums}</div></div>`}
       </div>
@@ -1323,7 +1376,7 @@
       ${api.fuss({ back: { label: 'Bearbeiten', attr: 'data-sd="mask"' }, next: api.danach() })}`;
   }
 
-  function open(d) { V.id = d.id; V.s = d.status === 'fertig' ? 'text' : 'mask'; V.f = 'bet'; V.focus = ''; V.auf = new Set(); }
+  function open(d) { V.id = d.id; V.s = d.status === 'fertig' ? 'text' : 'mask'; V.f = 'bet'; V.focus = ''; V.auf = new Set(); V.vor = false; V.txt = {}; V.alt = {}; }
   /** Kennung der Folie – wechselt sie, beginnt die neue Seite oben; sonst bleibt alles stehen. */
   const key = () => `${V.s}:${V.s === 'mask' ? V.f : ''}`;
   function render(d, api) {
@@ -1331,12 +1384,43 @@
     if (!d.data || typeof d.data !== 'object') d.data = {};
     let ch = typeof api.ctx === 'function' && api.ctx() ? nimmt(d.data, api.ctx()) : migrate(d.data);
     if (ch) api.persist(false);
-    return V.s === 'text' ? textHtml(d, api) : maskHtml(d, api);
+    return V.s === 'text' ? textHtml(d, api) : V.s === 'ov' ? ovHtml(d, api) : maskHtml(d, api);
   }
-  function mounted() { /* nichts nachzuführen: die Seite bleibt nach einer Auswahl stehen */ }
+  /** Textvorschau einrichten: Platz über „Zurück / Weiter“ merken; eingeklappt die Stelle der letzten Änderung zeigen (sonst das Ende). */
+  function vorRichten(host) {
+    const box = host.querySelector('.hg-out'); if (!box) return;
+    const nav = host.querySelector('.fo-nav'); if (nav && host.style && host.style.setProperty) host.style.setProperty('--hg-nav', `${nav.offsetHeight || 84}px`);
+    const pre = box.querySelector('.w-out-t'); if (!pre) return;
+    const mk = pre.querySelector('mark');
+    if (V.vor) { if (mk && mk.scrollIntoView && pre.scrollHeight > pre.clientHeight + 2) pre.scrollTop = Math.max(0, mk.offsetTop - 24); return; }
+    pre.scrollTop = 0;
+    box.classList.toggle('lang', pre.scrollHeight > pre.clientHeight + 2);
+    pre.scrollTop = mk ? Math.max(0, mk.offsetTop - 2) : pre.scrollHeight;
+  }
+  /** „Weiter“ sagt, was es tut: Auf einer Folie ohne jede Eingabe heißt der Knopf „Überspringen“ (fehlt eine Pflichtangabe, steht es schon dabei). */
+  function weiterStand(host) {
+    const b = host.querySelector('.fo-nav .fo-next[data-sd="pf"]'), g = host.querySelector('.sd-grid'); if (!b || !g) return;
+    const sp = b.querySelector('span'); if (!sp) return;
+    if (!b.dataset.l) b.dataset.l = sp.textContent;
+    const voll = el => (el.type === 'checkbox' || el.type === 'radio' ? el.checked : str(el.value) !== '');
+    const leer = b.dataset.l === 'Weiter' && !g.querySelector('[aria-pressed="true"], .vg-von') && !Array.from(g.querySelectorAll('input, textarea, select')).some(voll);
+    sp.textContent = leer ? 'Überspringen' : b.dataset.l; b.classList.toggle('hg-skip', leer);
+  }
+  /** Zu einer Frage springen (aus „Nachtragen“ und „Alle Folien“): in die Mitte holen und kurz hervorheben. */
+  const markiere = q => setTimeout(() => { const el = typeof document !== 'undefined' && document.querySelector(`#wMain [data-q="${q}"]`); if (!el) return; el.classList.add('hg-mark'); if (el.scrollIntoView) el.scrollIntoView({ block: 'center' }); }, 40);
+  function mounted(host) {
+    if (!host || !host.querySelector || V.s !== 'mask') return;
+    vorRichten(host); weiterStand(host);
+    if (V.focus) { const q = V.focus; V.focus = ''; markiere(q); }
+  }
   function live(api) {
     const data = api.d.data, host = $('#wMain'); if (!host) return;
-    for (const k of Object.keys(LIVE)) host.querySelectorAll(`[data-live="${k}"]`).forEach(n => { n.textContent = LIVE[k](data) || '– noch nichts erfasst –'; });
+    for (const k of Object.keys(LIVE)) host.querySelectorAll(`[data-live="${k}"]`).forEach(n => {
+      const t = LIVE[k](data) || '', box = n.closest && n.closest('.hg-out');
+      if (!box) { n.textContent = t || LEER; return; } // Abschluss: schlichter Text
+      n.innerHTML = vorschauHtml(k, t, true); box.classList.toggle('leer', !t);
+    });
+    if (V.s === 'mask') { vorRichten(host); weiterStand(host); }
   }
   /** Neue Karte (Kind, weitere Person) in den Blick holen – nach dem Neuzeichnen, damit man gleich eintragen kann. */
   const zeige = q => setTimeout(() => { const el = typeof document !== 'undefined' && document.querySelector(`#wMain [data-q="${q}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center' }); }, 0);
@@ -1363,7 +1447,9 @@
         for (const x of vorschlaege(data).filter(y => y.f === b.dataset.f)) { let a2 = arr(getPath(data, x.p)).slice(); if (a2.includes(x.v)) continue; a2.push(x.v); const ex = (EXKL[x.p] || {})[x.v]; if (ex) a2 = a2.filter(y => !ex.includes(y)); setPath(data, x.p, a2); }
         save(); return true;
       }
-      case 'geh': if (folien(data).includes(b.dataset.f)) { V.f = b.dataset.f; api.render(); } return true;
+      case 'geh': if (folien(data).includes(b.dataset.f)) { V.s = 'mask'; V.f = b.dataset.f; V.focus = b.dataset.q || ''; api.render(); } return true; // auch aus „Alle Folien“ und „Nachtragen“ – mit Frage (data-q), die dann hervorgehoben wird
+      case 'ov': V.s = 'ov'; api.render(); return true;
+      case 'vor': { V.vor = !V.vor; const box = b.closest('.hg-out'), host = $('#wMain'); if (box) { box.classList.toggle('auf', V.vor); b.textContent = V.vor ? 'Einklappen' : 'Ganz zeigen'; } if (host) vorRichten(host); return true; }
       case 'aus': setPath(data, b.dataset.p, getPath(data, b.dataset.p) === false ? undefined : false); save(); return true;
       case 'tog': setPath(data, b.dataset.p, getPath(data, b.dataset.p) ? undefined : true); save(); return true;
       case 'frist': setPath(data, 'gs.saFrist', getPath(data, 'gs.saFrist') === false ? undefined : false); save(); return true;
@@ -1389,7 +1475,11 @@
       case 'copy': api.copy(abschnitt(data, b.dataset.k), b); return true;
       case 'copyall': api.copy(paket(data), b); return true;
       /* Folie wechseln */
-      case 'pf': { const F = folien(data), k = Math.max(0, Math.min(F.length - 1, F.indexOf(V.f) + Number(b.dataset.v))); V.f = F[k]; api.render(); return true; }
+      case 'pf': {
+        const F = folien(data), v = Number(b.dataset.v), k = Math.max(0, Math.min(F.length - 1, F.indexOf(V.f) + v));
+        if (v > 0) { const o = (offenJe(data)[V.f] || []).map(x => x[0]); if (o.length) api.toast(`Noch offen: ${o.join(', ')}.`); } // weiter geht es trotzdem – der Fortschritt merkt sich die Folie als offen
+        V.f = F[k]; api.render(); return true;
+      }
       case 'text': {
         const miss = offen(data);
         api.d.status = 'fertig'; V.s = 'text'; api.persist(true); api.render();
@@ -1441,7 +1531,7 @@
     vg: { personen: vgPersonen, antworten: vgAntworten },
     /* Eigene Gliederung für den Vorgang: Teile, Überschrift, Text mit und ohne Überschrift; slot = Teil gehört an die Stelle dieses Abschnitts */
     gliederung: { keys: ABSCHNITTE.map(a => a[0]), slot: { ein: 'eintreffen' }, titel, abschnitt, rumpf: (d, k) => TEXTE[k](d) || '', setNr },
-    core: { eintreffen, opferText, taeterText, prognoseText, sonstText, abschnitt, paket, offen, P, VERH, kinderText, weitereText, tatort, oertlichkeit, migrate, nimmt, adrOf, wOf, kinderOf, famOf, zusammen, vgPersonen, vgAntworten,
+    core: { eintreffen, opferText, taeterText, prognoseText, sonstText, abschnitt, paket, offen, offenListe, offenJe, teilen, P, VERH, kinderText, weitereText, tatort, oertlichkeit, migrate, nimmt, adrOf, wOf, kinderOf, famOf, zusammen, vgPersonen, vgAntworten,
       PG: { NAEHE: PG_NAEHE, VOR: PG_VOR, TAT: PG_TAT, PERS: PG_PERS, OPF: PG_OPF, UG: PG_UG, EH: PG_EH, SY: PG_SY, FOLIEN: PG_FOLIEN }, naeheText, vorText, gewaltText, rauschText, gsLageText, begruendung, faktoren, vorschlaege, widersprueche, lueckenPg }
   });
 })(typeof window !== 'undefined' ? window : globalThis);
