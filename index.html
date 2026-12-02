@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de" data-stand="20261202-0943">
+<html lang="de" data-stand="20261202-1002">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -1426,6 +1426,18 @@ body[data-area=schreiben] .pane-schreiben{display:grid}
 .w-z:focus-visible{outline:none;stroke:var(--text);stroke-width:2}
 .w-z.on{fill:rgba(236,217,111,.42);stroke:var(--accent);stroke-width:1.5}
 .w-car-hint{margin:0;line-height:1.5}
+/* Fahrzeugskizze rundum: Ansichten wählen; Verlauf über mehrere Teile mit dem Finger ziehen */
+.w-car-pic.quer{width:min(470px,100%)}
+.w-car-tabs{justify-content:center;margin-bottom:10px}
+.w-car-boden{stroke:rgba(255,255,255,.2);stroke-width:1;pointer-events:none}
+.w-car-l.quer text{font-size:9.5px}
+.w-z.weg{fill:rgba(240,135,106,.32);stroke:var(--coral);stroke-width:1.5}
+.w-z.zug{fill:rgba(143,179,232,.45);stroke:var(--strang);stroke-width:2}
+.w-car-svg.zug{touch-action:none;cursor:crosshair}
+.w-car-zug{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:12px}
+.w-car-zug .w-hint{margin:0}
+.w-car-zug .chip[disabled]{opacity:.45;pointer-events:none}
+.w-part-ueber{margin:0 0 0 8px;font-size:11.5px}
 .w-car-hint b{color:var(--text);font-weight:500}
 .w-more-btn{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:44px;padding:0 14px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid var(--line);font-size:13px;color:var(--text-2);text-align:left}
 .w-more-btn span{font-size:16px;color:var(--text-3)}
@@ -3043,31 +3055,31 @@ dialog.brief-dlg.open .brief{opacity:1;transform:none}
 <input type="file" id="fileInput" multiple hidden>
 <input type="file" id="importFile" accept=".vault,.json,application/json,application/octet-stream" hidden>
 
-<script src="vendor/hash-wasm/argon2.umd.min.js?v=20261202-0943"></script>
-<script src="js/vault.js?v=20261202-0943"></script>
-<script src="js/app.js?v=20261202-0943"></script>
-<script src="js/fe.js?v=20261202-0943"></script>
-<script src="js/vuf.js?v=20261202-0943"></script>
-<script src="js/vermisst.js?v=20261202-0943"></script>
-<script src="js/hg.js?v=20261202-0943"></script>
-<script src="js/hgv.js?v=20261202-0943"></script>
-<script src="js/febericht.js?v=20261202-0943"></script>
-<script src="js/skizze.js?v=20261202-0943"></script>
-<script src="js/strassen-gt.js?v=20261202-0943"></script>
-<script src="js/anzeige.js?v=20261202-0943"></script>
-<script src="js/unfallort.js?v=20261202-0943"></script>
-<script src="js/schilderung.js?v=20261202-0943"></script>
-<script src="js/eintreffen.js?v=20261202-0943"></script>
-<script src="js/gewahrsam.js?v=20261202-0943"></script>
-<script src="js/psychkg.js?v=20261202-0943"></script>
-<script src="js/blutprobe.js?v=20261202-0943"></script>
-<script src="js/personenbeschreibung.js?v=20261202-0943"></script>
-<script src="js/fahrzeugbeschreibung.js?v=20261202-0943"></script>
-<script src="js/massnahmen.js?v=20261202-0943"></script>
-<script src="js/dokument.js?v=20261202-0943"></script>
-<script src="js/prognoseblatt.js?v=20261202-0943"></script>
-<script src="js/vorgang.js?v=20261202-0943"></script>
-<script src="js/writer.js?v=20261202-0943"></script>
-<script src="js/update.js?v=20261202-0943"></script>
+<script src="vendor/hash-wasm/argon2.umd.min.js?v=20261202-1002"></script>
+<script src="js/vault.js?v=20261202-1002"></script>
+<script src="js/app.js?v=20261202-1002"></script>
+<script src="js/fe.js?v=20261202-1002"></script>
+<script src="js/vuf.js?v=20261202-1002"></script>
+<script src="js/vermisst.js?v=20261202-1002"></script>
+<script src="js/hg.js?v=20261202-1002"></script>
+<script src="js/hgv.js?v=20261202-1002"></script>
+<script src="js/febericht.js?v=20261202-1002"></script>
+<script src="js/skizze.js?v=20261202-1002"></script>
+<script src="js/strassen-gt.js?v=20261202-1002"></script>
+<script src="js/anzeige.js?v=20261202-1002"></script>
+<script src="js/unfallort.js?v=20261202-1002"></script>
+<script src="js/schilderung.js?v=20261202-1002"></script>
+<script src="js/eintreffen.js?v=20261202-1002"></script>
+<script src="js/gewahrsam.js?v=20261202-1002"></script>
+<script src="js/psychkg.js?v=20261202-1002"></script>
+<script src="js/blutprobe.js?v=20261202-1002"></script>
+<script src="js/personenbeschreibung.js?v=20261202-1002"></script>
+<script src="js/fahrzeugbeschreibung.js?v=20261202-1002"></script>
+<script src="js/massnahmen.js?v=20261202-1002"></script>
+<script src="js/dokument.js?v=20261202-1002"></script>
+<script src="js/prognoseblatt.js?v=20261202-1002"></script>
+<script src="js/vorgang.js?v=20261202-1002"></script>
+<script src="js/writer.js?v=20261202-1002"></script>
+<script src="js/update.js?v=20261202-1002"></script>
 </body>
 </html>

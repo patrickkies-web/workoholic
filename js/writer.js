@@ -44,7 +44,7 @@
   }
 
   /* ======================= Zustand ======================= */
-  const U = { view: 'list', id: null, step: 0, tab: 'bericht', lastJson: '', vis: [], moreParts: {} };
+  const U = { view: 'list', id: null, step: 0, tab: 'bericht', lastJson: '', vis: [], moreParts: {}, carView: {}, carZug: '', carWeg: [] }; // carView: Ansicht der Fahrzeugskizze je Feld · carZug: Feld, in dem gerade ein Verlauf über mehrere Teile erfasst wird · carWeg: die Teile dieses Verlaufs
   try { const s = JSON.parse(sessionStorage.getItem('workoholic:writer') || 'null'); if (s && typeof s === 'object') { U.view = s.view === 'result' ? 'result' : s.view === 'wizard' ? 'wizard' : 'list'; U.id = s.id || null; if (Number.isInteger(s.step) && s.step > 0) U.step = s.step; } } catch (e) { /* egal */ }
   // Auch die Folie merken: Nach dem Entsperren (die App lädt dabei neu) geht der Vorgang dort wieder auf, wo man war
   const remember = () => { try { sessionStorage.setItem('workoholic:writer', JSON.stringify({ view: U.view, id: U.id, step: U.step })); } catch (e) { /* egal */ } };
@@ -725,10 +725,73 @@
     ['Felge vorne links', 32, 84, 12, 38, 4], ['Felge vorne rechts', 196, 84, 12, 38, 4],
     ['Felge hinten links', 32, 336, 12, 38, 4], ['Felge hinten rechts', 196, 336, 12, 38, 4]
   ];
-  const CAR_PARTS = new Set([...CAR_ZONES, ...CAR_OUT].map(z => z[0]));
-  function carSvg(k, names) {
-    const z = ([n, x, y, w, h, rx = 5]) => `<rect class="w-z${names.includes(n) ? ' on' : ''}" x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" data-part="${esc(k)}" data-v="${esc(n)}" role="button" tabindex="0" aria-pressed="${String(names.includes(n))}" aria-label="${esc(n)}"><title>${esc(n)}</title></rect>`;
-    return `<svg class="w-car-svg" viewBox="0 0 240 462" role="group" aria-label="Fahrzeug von oben – beschädigte Stelle antippen">
+  /* Rundum-Ansicht: neben der Draufsicht die vier Seiten – jede Fläche ein Teil aus dem Katalog, [Name, x, y, Breite, Höhe, Rundung].
+     Die Reihenfolge ist die Stapelung: Radlauf, Reifen und Felge liegen über den Blechteilen. */
+  // Linke Fahrzeugseite (Front zeigt nach links), 440 × 196
+  const CAR_SIDE = [
+    ['Dach', 150, 26, 170, 16, 8], ['Motorhaube', 36, 84, 104, 12, 6], ['Heckklappe', 326, 84, 88, 12, 6],
+    ['Scheinwerfer links', 22, 98, 40, 18], ['Frontschürze links', 20, 118, 44, 44, 8],
+    ['Kotflügel vorne links', 64, 98, 76, 44], ['A-Säule links', 140, 48, 14, 48], ['Seitenscheibe vorne links', 156, 48, 68, 46],
+    ['B-Säule links', 226, 46, 10, 50], ['Seitenscheibe hinten links', 238, 48, 58, 46], ['C-Säule links', 298, 48, 18, 48],
+    ['Vordertür links', 142, 98, 88, 52], ['Hintertür links', 232, 98, 72, 52], ['Schweller links', 138, 152, 154, 14, 4],
+    ['Seitenwand hinten links', 306, 98, 72, 44], ['Rückleuchte links', 380, 98, 38, 18], ['Heckschürze links', 376, 118, 44, 44, 8],
+    ['Außenspiegel links', 146, 86, 22, 12, 6],
+    // Radlauf als breiter Bogen um ein kleineres Rad – so lässt er sich mit dem Finger treffen
+    ['Radlauf vorne links', 62, 116, 76, 60, 38], ['Radlauf hinten links', 292, 116, 76, 60, 38],
+    ['Reifen vorne links', 80, 134, 40, 40, 20], ['Reifen hinten links', 310, 134, 40, 40, 20],
+    ['Felge vorne links', 90, 144, 20, 20, 10], ['Felge hinten links', 320, 144, 20, 20, 10]
+  ];
+  // Rechte Fahrzeugseite: gespiegelt (Front zeigt nach rechts)
+  const CAR_SIDE_R = CAR_SIDE.map(([n, x, y, w, h, rx]) => [n.replace(/ links$/, ' rechts'), 440 - x - w, y, w, h, rx]);
+  // Von vorn (man steht vor dem Wagen: seine rechte Seite ist im Bild links), 300 × 200
+  const CAR_FRONT = [
+    ['Dach', 84, 12, 132, 14, 7], ['Frontscheibe', 76, 28, 148, 46, 8], ['A-Säule rechts', 62, 28, 12, 46], ['A-Säule links', 226, 28, 12, 46],
+    ['Außenspiegel rechts', 30, 64, 28, 14, 6], ['Außenspiegel links', 242, 64, 28, 14, 6],
+    ['Motorhaube', 62, 76, 176, 36, 8], ['Kotflügel vorne rechts', 40, 84, 20, 52, 6], ['Kotflügel vorne links', 240, 84, 20, 52, 6],
+    ['Scheinwerfer rechts', 62, 114, 54, 22], ['Scheinwerfer links', 184, 114, 54, 22],
+    ['Frontschürze rechts', 40, 138, 72, 40, 8], ['Frontschürze Mitte', 114, 138, 72, 40], ['Frontschürze links', 188, 138, 72, 40, 8],
+    ['Kennzeichen vorne', 122, 144, 56, 14, 3], ['Nebelscheinwerfer rechts', 54, 160, 28, 12, 6], ['Nebelscheinwerfer links', 218, 160, 28, 12, 6],
+    ['Reifen vorne rechts', 44, 180, 36, 14, 4], ['Reifen vorne links', 220, 180, 36, 14, 4]
+  ];
+  // Von hinten (seine linke Seite ist im Bild links), 300 × 200
+  const CAR_REAR = [
+    ['Dach', 84, 12, 132, 14, 7], ['Heckscheibe', 76, 28, 148, 44, 8], ['C-Säule links', 62, 28, 12, 44], ['C-Säule rechts', 226, 28, 12, 44],
+    ['Außenspiegel links', 30, 64, 28, 14, 6], ['Außenspiegel rechts', 242, 64, 28, 14, 6],
+    ['Heckklappe', 62, 74, 176, 62, 8], ['Seitenwand hinten links', 40, 84, 20, 52, 6], ['Seitenwand hinten rechts', 240, 84, 20, 52, 6],
+    ['Rückleuchte links', 62, 96, 44, 22], ['Rückleuchte rechts', 194, 96, 44, 22],
+    ['Heckschürze links', 40, 138, 72, 40, 8], ['Heckschürze Mitte', 114, 138, 72, 40], ['Heckschürze rechts', 188, 138, 72, 40, 8],
+    ['Kennzeichen hinten', 122, 144, 56, 14, 3], ['Anhängerkupplung', 140, 164, 20, 12, 4], ['Auspuff', 74, 166, 26, 10, 5],
+    ['Reifen hinten links', 44, 180, 36, 14, 4], ['Reifen hinten rechts', 220, 180, 36, 14, 4]
+  ];
+  const CAR_ANSICHT = [['oben', 'Oben'], ['links', 'Links'], ['vorn', 'Vorn'], ['rechts', 'Rechts'], ['hinten', 'Hinten']];
+  const CAR_PARTS = new Set([...CAR_ZONES, ...CAR_OUT, ...CAR_SIDE, ...CAR_SIDE_R, ...CAR_FRONT, ...CAR_REAR].map(z => z[0]));
+  /** Verlauf über mehrere Teile: p.name ist das erste Teil, p.weg die weiteren in ihrer Reihenfolge. */
+  const wegVon = p => (p && Array.isArray(p.weg) ? p.weg.filter(Boolean) : []);
+  const partKurz = p => { const w = wegVon(p); return w.length ? `${p.name} → ${w[w.length - 1]}` : (p && p.name) || ''; };
+  function carSvg(k, names, weg = [], zug = []) {
+    const cls = n => (zug.includes(n) ? ' zug' : names.includes(n) ? ' on' : weg.includes(n) ? ' weg' : '');
+    const z = ([n, x, y, w, h, rx = 5]) => `<rect class="w-z${cls(n)}" x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" data-part="${esc(k)}" data-v="${esc(n)}" role="button" tabindex="0" aria-pressed="${String(names.includes(n) || weg.includes(n) || zug.includes(n))}" aria-label="${esc(n)}"><title>${esc(n)}</title></rect>`;
+    const an = U.carView[k] || 'oben', zugAn = U.carZug === k ? ' zug' : '';
+    if (an === 'links' || an === 'rechts') {
+      const vorn = an === 'links' ? 30 : 410, hinten = an === 'links' ? 410 : 30;
+      return `<svg class="w-car-svg${zugAn}" viewBox="0 0 440 196" role="group" aria-label="Fahrzeug von ${an} – beschädigte Stelle antippen">
+        <text class="w-car-t" x="${vorn}" y="14" text-anchor="middle">VORN</text><text class="w-car-t" x="${hinten}" y="14" text-anchor="middle">HINTEN</text>
+        <text class="w-car-t" x="220" y="192" text-anchor="middle">${an === 'links' ? 'LINKE' : 'RECHTE'} SEITE</text>
+        <line class="w-car-boden" x1="8" y1="176" x2="432" y2="176"/>
+        ${(an === 'links' ? CAR_SIDE : CAR_SIDE_R).map(z).join('')}
+        <g class="w-car-l quer" aria-hidden="true">${[[102, 108, 'Kotflügel'], [186, 127, 'Tür vorn'], [268, 127, 'Tür hinten'], [342, 108, 'Seitenwand'], [215, 159.5, 'Schweller'], [235, 34.5, 'Dach'], [190, 72, 'Scheibe'], [267, 72, 'Scheibe'], [42, 142, 'Schürze'], [398, 142, 'Schürze']].map(([x, y, t]) => `<text x="${an === 'links' ? x : 440 - x}" y="${y}">${t}</text>`).join('')}</g>
+      </svg>`;
+    }
+    if (an === 'vorn' || an === 'hinten') {
+      const li = an === 'vorn' ? 'RECHTS' : 'LINKS', re = an === 'vorn' ? 'LINKS' : 'RECHTS'; // von vorn gesehen liegt die rechte Fahrzeugseite im Bild links
+      return `<svg class="w-car-svg${zugAn}" viewBox="0 0 300 200" role="group" aria-label="Fahrzeug von ${an} – beschädigte Stelle antippen">
+        <text class="w-car-t" x="150" y="8" text-anchor="middle">${an === 'vorn' ? 'VON VORN' : 'VON HINTEN'}</text>
+        <text class="w-car-t" x="12" y="110" text-anchor="middle" transform="rotate(-90 12 110)">${li}</text><text class="w-car-t" x="288" y="110" text-anchor="middle" transform="rotate(90 288 110)">${re}</text>
+        ${(an === 'vorn' ? CAR_FRONT : CAR_REAR).map(z).join('')}
+        <g class="w-car-l quer" aria-hidden="true">${(an === 'vorn' ? [[150, 52, 'Scheibe'], [150, 95, 'Haube'], [76, 152, 'Schürze'], [224, 152, 'Schürze'], [150, 170, 'Schürze']] : [[150, 51, 'Scheibe'], [150, 126, 'Heckklappe'], [76, 152, 'Schürze'], [224, 152, 'Schürze']]).map(([x, y, t]) => `<text x="${x}" y="${y}">${t}</text>`).join('')}</g>
+      </svg>`;
+    }
+    return `<svg class="w-car-svg${zugAn}" viewBox="0 0 240 462" role="group" aria-label="Fahrzeug von oben – beschädigte Stelle antippen">
       <defs><clipPath id="wCarClip-${esc(k.replace(/\W/g, '_'))}"><rect x="44" y="20" width="152" height="422" rx="38"/></clipPath></defs>
       <text class="w-car-t" x="120" y="12" text-anchor="middle">VORNE</text>
       <text class="w-car-t" x="120" y="458" text-anchor="middle">HINTEN</text>
@@ -740,21 +803,43 @@
       <g class="w-car-l" aria-hidden="true"><text x="120" y="92">Haube</text><text x="120" y="149">Scheibe</text><text x="120" y="243">Dach</text><text x="120" y="335">Scheibe</text><text x="120" y="384">Heck</text><text x="61" y="205">Tür</text><text x="179" y="205">Tür</text><text x="61" y="284">Tür</text><text x="179" y="284">Tür</text></g>
     </svg>`;
   }
+  /** Ein Strich über die Skizze ist zu Ende: ab zwei Flächen ein Verlauf (Richtung aus dem Strich – nur in den Seitenansichten,
+   *  in der Draufsicht sagt der Strich nichts über waagerecht oder senkrecht); eine Fläche allein wird für das Antippen gemerkt. */
+  function carZugStrich(g) {
+    if (!g || U.carZug !== g.k) return;
+    if (g.namen.length < 2) { const n = g.namen[0]; if (n && !U.carWeg.includes(n)) U.carWeg.push(n); renderMain(); return; }
+    const dx = Math.abs(g.x1 - g.x0), dy = Math.abs(g.y1 - g.y0), an = U.carView[g.k] || 'oben';
+    carZugFertig(g.k, g.namen, an === 'oben' ? '' : dy <= dx * 0.4 ? 'horizontal' : dx <= dy * 0.4 ? 'vertikal' : 'diagonal');
+  }
+  /** Verlauf als einen Eintrag ablegen: erstes Teil als name, die weiteren in weg. Höhe, Art und Lack trägt man wie bei einem Teil ein. */
+  function carZugFertig(k, namen, verlauf) {
+    const d = doc(); namen = (namen || []).filter(Boolean); if (!d || namen.length < 2) return;
+    const a = Array.isArray(getP(d.data, k)) ? getP(d.data, k).slice() : [];
+    a.push({ name: namen[0], weg: namen.slice(1), alt: 'nein', ...(verlauf ? { verlauf } : {}) });
+    setP(d.data, k, a); U.carZug = ''; U.carWeg = [];
+    persist(false); renderMain();
+    setTimeout(() => { const c = $(`#wpart-${a.length - 1}`); if (c) c.scrollIntoView({ block: 'nearest' }); }, 30);
+  }
   function partsHtml(f, k, parts) {
-    const names = parts.map(p => p && p.name);
+    const names = parts.filter(p => p && !wegVon(p).length).map(p => p.name); // einzeln gewählte Teile; Verläufe über mehrere Teile stehen daneben
+    const wegNamen = parts.filter(p => wegVon(p).length).flatMap(p => [p.name, ...wegVon(p)]), laeufe = parts.filter(p => wegVon(p).length).map(partKurz);
+    const an = U.carView[k] || 'oben', zugAn = !f.nurOrt && U.carZug === k;
+    const tabs = `<div class="w-chips w-car-tabs" role="group" aria-label="Ansicht des Fahrzeugs">${CAR_ANSICHT.map(([v, l]) => `<button type="button" class="chip sm" data-car-view="${esc(k)}" data-v="${v}" aria-pressed="${String(an === v)}">${l}</button>`).join('')}</div>`;
+    // Verlauf über mehrere Teile (z. B. Kratzer vom Radlauf bis zur Tür): mit dem Finger über die Flächen fahren oder sie nacheinander antippen
+    const zugHtml = f.nurOrt ? '' : `<div class="w-car-zug"><button type="button" class="chip" data-car-zug="${esc(k)}" aria-pressed="${String(zugAn)}">Verlauf über mehrere Teile</button>${zugAn ? `<p class="w-hint">Mit dem Finger vom Anfang bis zum Ende des Schadens über die Teile fahren – oder die Teile nacheinander antippen.</p>${U.carWeg.length ? `<p class="w-hint w-car-hint"><b>${esc(U.carWeg.join(' → '))}</b></p><div class="w-chips"><button type="button" class="chip" data-car-zug-ok="${esc(k)}"${U.carWeg.length < 2 ? ' disabled' : ''}>Übernehmen</button><button type="button" class="chip sm" data-car-zug-x="${esc(k)}">Verwerfen</button></div>` : ''}` : ''}</div>`;
     // Seltenere Teile (Säulen, Seitenscheiben, Schweller, Radläufe, Reifen …) als Chips, zugeklappt bis gebraucht
     const rest = KARO.flatMap(b => b.rows.flat()).filter(n => !CAR_PARTS.has(n));
     const restOn = rest.filter(n => names.includes(n)).length, openRest = U.moreParts[k] || restOn > 0;
     const more = `<div class="w-car-more"><button type="button" class="w-more-btn" data-more-parts="${esc(k)}" aria-expanded="${openRest}">Weitere Teile${restOn ? ` · ${restOn} gewählt` : ''}<span aria-hidden="true">${openRest ? '−' : '+'}</span></button>${openRest ? `<div class="w-chips w-rest">${rest.map(n => `<button type="button" class="chip sm w-part-chip" data-part="${esc(k)}" data-v="${esc(n)}" aria-pressed="${String(names.includes(n))}">${esc(n)}</button>`).join('')}</div>` : ''}</div>`;
     const sel = names.filter(Boolean);
-    const grid = `<div class="w-car"><div class="w-car-pic">${carSvg(k, names)}</div><div class="w-car-side"><p class="w-hint w-car-hint">${sel.length ? `<b>${sel.length} ${sel.length === 1 ? 'Teil' : 'Teile'}:</b> ${esc(sel.join(', '))}` : 'Auf der Skizze die beschädigten Stellen antippen – erneut tippen hebt die Auswahl auf.'}</p>${more}</div></div>`;
+    const grid = `<div class="w-car"><div class="w-car-pic${an === 'oben' ? '' : ' quer'}">${tabs}${carSvg(k, names, wegNamen, zugAn ? U.carWeg : [])}${zugHtml}</div><div class="w-car-side"><p class="w-hint w-car-hint">${sel.length ? `<b>${sel.length} ${sel.length === 1 ? 'Teil' : 'Teile'}:</b> ${esc(sel.join(', '))}` : 'Auf der Skizze die beschädigten Stellen antippen – erneut tippen hebt die Auswahl auf.'}${laeufe.length ? ` <b>${laeufe.length === 1 ? 'Verlauf' : 'Verläufe'}:</b> ${esc(laeufe.join('; '))}` : ''}</p>${more}</div></div>`;
     // nurOrt: nur markieren, wo – ohne Art, Höhe und Lack je Teil (z. B. wo das flüchtige Fahrzeug beschädigt sein soll)
     if (f.nurOrt) return `<div class="w-q full">${label(f)}${grid}</div>`;
     const cards = parts.map((p, i) => {
       const base = `${k}.${i}`;
       const arten = Array.isArray(p.arten) ? p.arten : [];
       const mat = Array.isArray(p.material) ? p.material : [];
-      return `<div class="w-sub w-part-card" id="wpart-${i}"><div class="w-sub-h"><b>${esc(p.name)}</b><span class="grow"></span>${i > 0 ? `<button type="button" class="link" data-part-copy="${esc(k)}" data-i="${i}">↩ wie ${esc(parts[i - 1].name)}</button>` : ''}<button type="button" class="link danger" data-part-del="${esc(k)}" data-i="${i}">Entfernen</button></div><div class="w-grid">
+      return `<div class="w-sub w-part-card" id="wpart-${i}"><div class="w-sub-h"><b>${esc(partKurz(p))}</b>${wegVon(p).length > 1 ? `<span class="w-hint w-part-ueber">über ${esc(wegVon(p).slice(0, -1).join(', '))}</span>` : ''}<span class="grow"></span>${i > 0 ? `<button type="button" class="link" data-part-copy="${esc(k)}" data-i="${i}">↩ wie ${esc(partKurz(parts[i - 1]))}</button>` : ''}<button type="button" class="link danger" data-part-del="${esc(k)}" data-i="${i}">Entfernen</button></div><div class="w-grid">
         <div class="w-q full"><span class="w-lbl">Art der Beschädigung <i class="w-hint-i">(Mehrfachauswahl)</i></span><div class="w-chips">${Object.entries(SCHADEN).map(([val, s]) => `<button type="button" class="chip" data-toggle="${base}.arten" data-v="${val}" aria-pressed="${String(arten.includes(val))}">${esc(s.label)}</button>`).join('')}</div><input class="input" data-k="${base}.artFrei" value="${esc(p.artFrei ?? '')}" placeholder="Weitere Beschädigung mit Artikel, z. B. „eine Lackabplatzung“" enterkeyhint="next" autocomplete="off" maxlength="120" style="margin-top:8px"></div>
         <div class="w-q full"><span class="w-lbl">Verlauf</span><div class="w-chips">${VERLAUF.map(([val, lab]) => `<button type="button" class="chip" data-set="${base}.verlauf" data-v="${val}" aria-pressed="${String(p.verlauf === val)}">${lab}</button>`).join('')}</div></div>
         <div class="w-q half"><label class="w-lbl" for="${fid(base + '.von')}">Anstoßhöhe von (cm)</label><div class="w-num"><button type="button" class="step" data-step="${base}.von" data-d="-5">−5</button><input class="input mono" type="number" inputmode="numeric" id="${fid(base + '.von')}" data-k="${base}.von" data-num="1" value="${esc(p.von ?? '')}" min="0" max="400" placeholder="–"><button type="button" class="step" data-step="${base}.von" data-d="5">+5</button></div><div class="w-quick">${[30, 40, 50, 60, 70].map(n => `<button type="button" class="chip sm" data-set="${base}.von" data-v="${n}" data-n="1" aria-pressed="${String(Number(p.von) === n)}">${n}</button>`).join('')}</div></div>
@@ -1261,6 +1346,22 @@
     });
     // Was zuletzt angetippt wurde – damit genau diese Frage beim Neuzeichnen an ihrer Stelle bleibt
     root.addEventListener('pointerdown', e => { TIPP = e.target; }, true);
+    /* Fahrzeugskizze, „Verlauf über mehrere Teile“: Jede Fläche, über die der Finger fährt, kommt in den Weg. Loslassen nach
+       mindestens zwei Flächen übernimmt den Verlauf; eine einzelne Fläche gilt als Tipp (nacheinander antippen geht auch). */
+    let ZUG = null;
+    const zugFlaeche = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.closest ? el.closest('.w-car-svg.zug [data-v]') : null; };
+    root.addEventListener('pointerdown', e => {
+      const z = e.target.closest && e.target.closest('.w-car-svg.zug [data-v]'); if (!z || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      ZUG = { k: z.dataset.part, namen: [z.dataset.v], x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY };
+      z.classList.add('zug'); e.preventDefault();
+    });
+    root.addEventListener('pointermove', e => {
+      if (!ZUG) return; ZUG.x1 = e.clientX; ZUG.y1 = e.clientY;
+      const z = zugFlaeche(e.clientX, e.clientY);
+      if (z && z.dataset.part === ZUG.k && !ZUG.namen.includes(z.dataset.v)) { ZUG.namen.push(z.dataset.v); z.classList.add('zug'); }
+    });
+    const zugEnde = e => { if (!ZUG) return; const g = ZUG; ZUG = null; if (e.type === 'pointercancel') { renderMain(); return; } carZugStrich(g); };
+    document.addEventListener('pointerup', zugEnde); document.addEventListener('pointercancel', zugEnde);
     root.addEventListener('click', e => {
       // Leiste der Abschnitte und „Zurück zur …“ (stehen in jedem Abschnitt): hinüberwechseln
       const sg = e.target.closest ? e.target.closest('[data-strang]') : null;
@@ -1274,6 +1375,10 @@
       const b = e.target.closest('button, [data-edit], .w-z'); if (!b) return;
       if (b.dataset.copyOut) { const d = doc(); const m = mod(d); if (d && m && typeof m[b.dataset.copyOut] === 'function') { const t = m[b.dataset.copyOut](d.data); if (has(t)) copy(t, b); else W().toast('Noch kein Text zum Kopieren'); } return; }
       if (b.dataset.vgtext) { const v = W().find(b.dataset.vgtext); if (v && window.WVorgang) { open(v.id); window.WVorgang.screen.show('text'); renderMain(); } return; }
+      if (b.dataset.carView) { U.carView[b.dataset.carView] = b.dataset.v; renderMain(); return; }
+      if (b.dataset.carZug) { const k = b.dataset.carZug; U.carZug = U.carZug === k ? '' : k; U.carWeg = []; renderMain(); return; }
+      if (b.dataset.carZugOk) { carZugFertig(b.dataset.carZugOk, U.carWeg.slice(), ''); return; }
+      if (b.dataset.carZugX) { U.carWeg = []; renderMain(); return; }
       if (b.dataset.moreParts) { U.moreParts[b.dataset.moreParts] = b.getAttribute('aria-expanded') !== 'true'; renderMain(); return; }
       if (b.dataset.w) {
         const a = b.dataset.w;
@@ -1339,9 +1444,11 @@
       if (b.dataset.set) { setVal(b.dataset.set, b.dataset.n ? Number(b.dataset.v) : b.dataset.v, true, !!b.dataset.fest); autoWeiter(); return; }
       if (b.dataset.toggle) { toggleVal(b.dataset.toggle, b.dataset.v, b.dataset.x, Number(b.dataset.max) || 0); return; }
       if (b.dataset.step) { const d = doc(); if (!d) return; const cur = Number(getP(d.data, b.dataset.step)); const inp = $(`[data-k="${CSS.escape(b.dataset.step)}"]`, root); const min = inp && inp.min !== '' ? Number(inp.min) : 0, max = inp && inp.max !== '' ? Number(inp.max) : Infinity; const v = Math.max(min, Math.min(max, (Number.isFinite(cur) && has(getP(d.data, b.dataset.step)) ? cur : 0) + Number(b.dataset.d))); setP(d.data, b.dataset.step, v); persist(false); if (inp) inp.value = v; schedulePreview(); $$(`[data-set="${CSS.escape(b.dataset.step)}"]`, root).forEach(c => c.setAttribute('aria-pressed', String(Number(c.dataset.v) === v))); return; }
-      if (b.dataset.part) { const d = doc(); if (!d) return; const k = b.dataset.part, a = Array.isArray(getP(d.data, k)) ? getP(d.data, k).slice() : []; const i = a.findIndex(p => p && p.name === b.dataset.v); if (i >= 0) a.splice(i, 1); else a.push({ name: b.dataset.v, alt: 'nein' }); setP(d.data, k, a.length ? a : undefined); persist(false); renderMain(); if (i < 0) setTimeout(() => { const c = $(`#wpart-${a.length - 1}`); if (c) c.scrollIntoView({ block: 'nearest' }); }, 30); return; }
+      // Verlauf über mehrere Teile wird gerade erfasst: Tippen und Ziehen laufen über die Zeiger-Ereignisse (unten); von der Tastatur kommt das Teil hier dazu
+      if (b.dataset.part && U.carZug === b.dataset.part && b.closest('.w-car-svg')) { if (e.detail === 0 && !U.carWeg.includes(b.dataset.v)) { U.carWeg.push(b.dataset.v); renderMain(); } return; }
+      if (b.dataset.part) { const d = doc(); if (!d) return; const k = b.dataset.part, a = Array.isArray(getP(d.data, k)) ? getP(d.data, k).slice() : []; const i = a.findIndex(p => p && p.name === b.dataset.v && !wegVon(p).length); if (i >= 0) a.splice(i, 1); else a.push({ name: b.dataset.v, alt: 'nein' }); setP(d.data, k, a.length ? a : undefined); persist(false); renderMain(); if (i < 0) setTimeout(() => { const c = $(`#wpart-${a.length - 1}`); if (c) c.scrollIntoView({ block: 'nearest' }); }, 30); return; }
       if (b.dataset.partDel) { const d = doc(); if (!d) return; const a = getP(d.data, b.dataset.partDel).slice(); a.splice(Number(b.dataset.i), 1); setP(d.data, b.dataset.partDel, a.length ? a : undefined); persist(false); renderMain(); return; }
-      if (b.dataset.partCopy) { const d = doc(); if (!d) return; const a = getP(d.data, b.dataset.partCopy); const i = Number(b.dataset.i); a[i] = { ...JSON.parse(JSON.stringify(a[i - 1])), name: a[i].name }; persist(false); renderMain(); return; }
+      if (b.dataset.partCopy) { const d = doc(); if (!d) return; const a = getP(d.data, b.dataset.partCopy); const i = Number(b.dataset.i); { const w = wegVon(a[i]); a[i] = { ...JSON.parse(JSON.stringify(a[i - 1])), name: a[i].name }; if (w.length) a[i].weg = w; else delete a[i].weg; } persist(false); renderMain(); return; }
       if (b.dataset.listAdd) { const d = doc(); if (!d) return; const a = Array.isArray(getP(d.data, b.dataset.listAdd)) ? getP(d.data, b.dataset.listAdd).slice() : []; if (!a.length && b.dataset.min1) a.push({}); a.push({}); setP(d.data, b.dataset.listAdd, a); persist(false); renderMain(); const cs = $$('#wFields .w-item-card'); if (cs.length) cs[cs.length - 1].scrollIntoView({ block: 'nearest' }); return; }
       if (b.dataset.listDel) { const d = doc(); if (!d) return; const cur = getP(d.data, b.dataset.listDel); if (!Array.isArray(cur)) return; const a = cur.slice(); a.splice(Number(b.dataset.i), 1); setP(d.data, b.dataset.listDel, a.length ? a : undefined); persist(false); renderMain(); return; }
       if (b.dataset.carAdd) { const d = doc(); if (!d) return; const k = b.dataset.carAdd; const a = Array.isArray(getP(d.data, k)) && getP(d.data, k).length ? getP(d.data, k).slice() : [{}]; a.push({}); setP(d.data, k, a); persist(false); renderMain(); const el = $(`#wFields [data-combo="pers"][data-ci="${a.length - 1}"]`); if (el) { el.scrollIntoView({ block: 'nearest' }); if (!W().mobile()) el.focus(); } return; }

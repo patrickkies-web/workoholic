@@ -176,15 +176,33 @@
     return (FEM_PART.test(str(name)) ? 'An der ' : 'Am ') + str(name);
   }
 
-  /** Schadenssätze zu einem Fahrzeugteil. */
+  /** Verlauf über mehrere Teile: t.name ist das erste Teil, t.weg die weiteren in ihrer Reihenfolge (das letzte ist das Ende). */
+  const partWeg = t => [str(t && t.name), ...arr(t && t.weg).map(str)].filter(Boolean);
+  const NEUT_PART = /(kennzeichen|dach)/i;
+  /** „Am Kotflügel vorne links“ – oder für einen Verlauf: „Vom Radlauf vorne links über den Kotflügel vorne bis zur Vordertür“.
+   *  Liegen alle Teile auf derselben Seite, steht „links“/„rechts“ nur beim ersten. */
+  function partWo(t) {
+    const W = partWeg(t);
+    if (W.length < 2) return partAt(t && t.name);
+    const seite = ['links', 'rechts'].find(x => W.every(n => n.endsWith(' ' + x)));
+    const N = W.map((n, i) => (seite && i > 0 ? n.slice(0, -(seite.length + 1)) : n));
+    const fem = n => FEM_PART.test(n);
+    const mitte = N.slice(1, -1).map(n => (fem(n) ? 'die ' : NEUT_PART.test(n) ? 'das ' : 'den ') + n), ende = N[N.length - 1];
+    return `${fem(N[0]) ? 'Von der ' : 'Vom '}${N[0]}${mitte.length ? ' über ' + joinList(mitte) : ''} ${fem(ende) ? 'bis zur ' : 'bis zum '}${ende}`;
+  }
+  /** Kurzform für Überschriften und Stichworte: „Radlauf vorne links → Vordertür links“. */
+  function partKurz(t) { const W = partWeg(t); return W.length < 2 ? str(t && t.name) : `${W[0]} → ${W[W.length - 1]}`; }
+
+  /** Schadenssätze zu einem Fahrzeugteil (oder zu einem Verlauf über mehrere Teile). */
   function partText(t) {
     const arten = arr(t.arten).map(a => SCHADEN[a]).filter(Boolean);
     const nps = arten.map(a => a.np);
     if (has(t.artFrei)) nps.push(str(t.artFrei));
     const plural = arten.some(a => a.pl) || nps.length > 1;
     const np = nps.length ? joinList(nps, 'sowie') : PH('Art der Beschädigung');
-    const verb = plural ? 'befanden sich' : 'befand sich';
-    let s = `${partAt(t.name)} ${verb} ${np}`;
+    const lang = partWeg(t).length > 1; // Verlauf über mehrere Teile: „Vom … bis zur … erstreckten sich …“
+    const verb = lang ? (plural ? 'erstreckten sich' : 'erstreckte sich') : plural ? 'befanden sich' : 'befand sich';
+    let s = `${partWo(t)} ${verb} ${np}`;
     const von = num(t.von), bis = num(t.bis);
     if (von != null && bis != null && von !== bis) s += ` in einer Höhe von ${Math.min(von, bis)} bis ${Math.max(von, bis)} cm über der Fahrbahnoberfläche`;
     else if (von != null) s += ` in einer Höhe von ca. ${von} cm über der Fahrbahnoberfläche`;
@@ -583,7 +601,7 @@
     ['hl', 'Hinten links', 'hinten links'], ['hr', 'Hinten rechts', 'hinten rechts'], ['heck', 'Heck', 'am Heck']
   ];
 
-  root.WVUF_CORE = { get, str, has, num, cap, low, arr, endDot, quote, numWord, euro, joinList, fmtDate, fmtTime, when, period, PH, person, crewText, vehicle, vehicleG, FZ_ART, KAROSSERIE, SCHADEN, VERLAUF, MATERIAL, partAt, partText, slot, sent, VERH, verhOpt, verhNorm, verhText, verhFelder, verhSchnellwahl, lichtVorschlag, BEMERKEN, BEM, BEM_GRUPPE, bemerkenAus, bemChip, ERWARTET, WERTGRENZE, WERTGRENZE_QUELLE };
+  root.WVUF_CORE = { get, str, has, num, cap, low, arr, endDot, quote, numWord, euro, joinList, fmtDate, fmtTime, when, period, PH, person, crewText, vehicle, vehicleG, FZ_ART, KAROSSERIE, SCHADEN, VERLAUF, MATERIAL, partAt, partWo, partKurz, partWeg, partText, slot, sent, VERH, verhOpt, verhNorm, verhText, verhFelder, verhSchnellwahl, lichtVorschlag, BEMERKEN, BEM, BEM_GRUPPE, bemerkenAus, bemChip, ERWARTET, WERTGRENZE, WERTGRENZE_QUELLE };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* ======================= Fragenkatalog ======================= */
@@ -2428,7 +2446,7 @@
   /** Spricht das Schadensbild für einen deutlichen Anstoß? Eindrückungen, Brüche, abgelöste Teile, Splitter am Boden. */
   const SCHWER = { delle: 'eine Delle', beule: 'eine Beule', deform: 'eine Deformierung', riss: 'ein Riss', bruch: 'ein Bruch', abriss: 'ein teilweise abgelöstes Fahrzeugteil', glas: 'ein Glasbruch', eindruck: 'eine Eindruckstelle' };
   function schadensbild(d) {
-    const L = arr(get(d, 'ub02.teile')).filter(t => t && has(t.name) && t.alt !== 'ja').map(t => { const a = arr(t.arten).filter(k => SCHWER[k]); return a.length ? `${joinList(a.map(k => SCHWER[k]))} ${C.partAt(t.name).replace(/^A/, 'a')}` : ''; }).filter(Boolean);
+    const L = arr(get(d, 'ub02.teile')).filter(t => t && has(t.name) && t.alt !== 'ja').map(t => { const a = arr(t.arten).filter(k => SCHWER[k]); return a.length ? `${joinList(a.map(k => SCHWER[k]))} ${C.partWo(t).replace(/^[AV]/, c => c.toLowerCase())}` : ''; }).filter(Boolean);
     const teile = get(d, 'spuren.fz.fremdteile') === 'ja' || arr(get(d, 'spuren.fahrbahn.arten')).includes('teile');
     const splitter = !teile && arr(get(d, 'spuren.fahrbahn.arten')).includes('splitter');
     return { L, teile, splitter, da: L.length > 0 || teile || splitter };
@@ -2741,7 +2759,7 @@
   function teilStich(t) {
     const art = [...arr(t.arten).map(a => (C.SCHADEN[a] || {}).label).filter(Boolean), ohneArtikel(t.artFrei)].filter(Boolean).join(', ');
     const zu = [art, hoehe(num(t.von), num(t.bis)), t.fremdlack === 'ja' ? 'Fremdlack' + (has(t.farbe) ? ' ' + C.low(str(t.farbe)) : '') : '', t.alt === 'ja' ? 'Altschaden' : ''].filter(Boolean).join('; ');
-    return str(t.name) + (zu ? ` (${zu})` : '');
+    return C.partKurz(t) + (zu ? ` (${zu})` : '');
   }
   /**
    * Eckdaten des flüchtigen Fahrzeugs, wie eine ausführliche Fahrzeugbeschreibung sie hergibt: { art, marke, modell, farbe,
