@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de" data-stand="20261213-1633">
+<html lang="de" data-stand="20261213-1913">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -1362,6 +1362,15 @@ body[data-area=schreiben] .pane-schreiben{display:grid}
 .w-quick{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .chip.sm{height:28px;padding:0 10px;font-size:11.5px;border-style:solid;border-color:var(--line)}
 .w-num{display:flex;align-items:center;gap:8px}
+/* Datum mit Rädern: Tag · Monat · Jahr nebeneinander zum Durchscrollen */
+.w-rad{position:relative;display:grid;grid-template-columns:.8fr 1.7fr 1.05fr;gap:4px;height:200px;padding:0 6px;border-radius:16px;background:rgba(255,255,255,.03);border:1px solid var(--line);overflow:hidden}
+.w-rad-col{position:relative;z-index:1;height:200px;overflow-y:auto;scroll-snap-type:y mandatory;padding:80px 0;scrollbar-width:none;overscroll-behavior:contain;outline:none;-webkit-mask-image:linear-gradient(transparent,#000 32%,#000 68%,transparent);mask-image:linear-gradient(transparent,#000 32%,#000 68%,transparent)}
+.w-rad-col::-webkit-scrollbar{display:none}
+.w-rad-col:focus-visible{background:rgba(255,255,255,.03)}
+.w-rad-it{height:40px;line-height:40px;text-align:center;scroll-snap-align:center;font-size:17px;color:var(--text-3);cursor:pointer;user-select:none;-webkit-user-select:none;font-variant-numeric:tabular-nums;white-space:nowrap;transition:color .12s ease}
+.w-rad-it.on{color:var(--text);font-weight:600}
+.w-rad-band{position:absolute;left:6px;right:6px;top:80px;height:40px;border-radius:11px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.09);pointer-events:none}
+@media (prefers-reduced-motion:reduce){.w-rad-it{transition:none}}
 .w-num .input{flex:1;min-width:0;text-align:center;font-size:17px}
 .w-num .input::-webkit-outer-spin-button,.w-num .input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .w-num .input[type=number]{-moz-appearance:textfield;appearance:textfield}
@@ -3142,32 +3151,32 @@ dialog.brief-dlg.open .brief{opacity:1;transform:none}
 <input type="file" id="fileInput" multiple hidden>
 <input type="file" id="importFile" accept=".vault,.json,application/json,application/octet-stream" hidden>
 
-<script src="vendor/hash-wasm/argon2.umd.min.js?v=20261213-1633"></script>
-<script src="js/vault.js?v=20261213-1633"></script>
-<script src="js/app.js?v=20261213-1633"></script>
-<script src="js/fe.js?v=20261213-1633"></script>
-<script src="js/vuf.js?v=20261213-1633"></script>
-<script src="js/vermisst.js?v=20261213-1633"></script>
-<script src="js/hg.js?v=20261213-1633"></script>
-<script src="js/hgv.js?v=20261213-1633"></script>
-<script src="js/febericht.js?v=20261213-1633"></script>
-<script src="js/skizze.js?v=20261213-1633"></script>
-<script src="js/strassen-gt.js?v=20261213-1633"></script>
-<script src="js/anzeige.js?v=20261213-1633"></script>
-<script src="js/unfallort.js?v=20261213-1633"></script>
-<script src="js/schilderung.js?v=20261213-1633"></script>
-<script src="js/eintreffen.js?v=20261213-1633"></script>
-<script src="js/gewahrsam.js?v=20261213-1633"></script>
-<script src="js/psychkg.js?v=20261213-1633"></script>
-<script src="js/blutprobe.js?v=20261213-1633"></script>
-<script src="js/personenbeschreibung.js?v=20261213-1633"></script>
-<script src="js/fahrzeugbeschreibung.js?v=20261213-1633"></script>
-<script src="js/massnahmen.js?v=20261213-1633"></script>
-<script src="js/dokument.js?v=20261213-1633"></script>
-<script src="js/prognoseblatt.js?v=20261213-1633"></script>
-<script src="js/monobild.js?v=20261213-1633"></script>
-<script src="js/vorgang.js?v=20261213-1633"></script>
-<script src="js/writer.js?v=20261213-1633"></script>
-<script src="js/update.js?v=20261213-1633"></script>
+<script src="vendor/hash-wasm/argon2.umd.min.js?v=20261213-1913"></script>
+<script src="js/vault.js?v=20261213-1913"></script>
+<script src="js/app.js?v=20261213-1913"></script>
+<script src="js/fe.js?v=20261213-1913"></script>
+<script src="js/vuf.js?v=20261213-1913"></script>
+<script src="js/vermisst.js?v=20261213-1913"></script>
+<script src="js/hg.js?v=20261213-1913"></script>
+<script src="js/hgv.js?v=20261213-1913"></script>
+<script src="js/febericht.js?v=20261213-1913"></script>
+<script src="js/skizze.js?v=20261213-1913"></script>
+<script src="js/strassen-gt.js?v=20261213-1913"></script>
+<script src="js/anzeige.js?v=20261213-1913"></script>
+<script src="js/unfallort.js?v=20261213-1913"></script>
+<script src="js/schilderung.js?v=20261213-1913"></script>
+<script src="js/eintreffen.js?v=20261213-1913"></script>
+<script src="js/gewahrsam.js?v=20261213-1913"></script>
+<script src="js/psychkg.js?v=20261213-1913"></script>
+<script src="js/blutprobe.js?v=20261213-1913"></script>
+<script src="js/personenbeschreibung.js?v=20261213-1913"></script>
+<script src="js/fahrzeugbeschreibung.js?v=20261213-1913"></script>
+<script src="js/massnahmen.js?v=20261213-1913"></script>
+<script src="js/dokument.js?v=20261213-1913"></script>
+<script src="js/prognoseblatt.js?v=20261213-1913"></script>
+<script src="js/monobild.js?v=20261213-1913"></script>
+<script src="js/vorgang.js?v=20261213-1913"></script>
+<script src="js/writer.js?v=20261213-1913"></script>
+<script src="js/update.js?v=20261213-1913"></script>
 </body>
 </html>

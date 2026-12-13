@@ -113,7 +113,9 @@
     ['taeter', 'Täter/in', { m: ['der Täter', 'den Täter', 'dem Täter'], w: ['die Täterin', 'die Täterin', 'der Täterin'], x: ['der Täter', 'den Täter', 'dem Täter'] }],
     ['tv', 'Tatverdächtige/r', { m: ['der Tatverdächtige', 'den Tatverdächtigen', 'dem Tatverdächtigen'], w: ['die Tatverdächtige', 'die Tatverdächtige', 'der Tatverdächtigen'], x: ['der Tatverdächtige', 'den Tatverdächtigen', 'dem Tatverdächtigen'] }],
     ['person', 'Unbekannte Person', { x: ['die unbekannte Person', 'die unbekannte Person', 'der unbekannten Person'] }],
-    ['fahrer', 'Fahrer/in', { m: ['der Fahrzeugführer', 'den Fahrzeugführer', 'dem Fahrzeugführer'], w: ['die Fahrzeugführerin', 'die Fahrzeugführerin', 'der Fahrzeugführerin'], x: ['der Fahrzeugführer', 'den Fahrzeugführer', 'dem Fahrzeugführer'] }]
+    ['fahrer', 'Fahrer/in', { m: ['der Fahrzeugführer', 'den Fahrzeugführer', 'dem Fahrzeugführer'], w: ['die Fahrzeugführerin', 'die Fahrzeugführerin', 'der Fahrzeugführerin'], x: ['der Fahrzeugführer', 'den Fahrzeugführer', 'dem Fahrzeugführer'] }],
+    // Vermisstensache: beschrieben wird immer die vermisste Person – keine Auswahl (siehe bezOf)
+    ['vermisst', 'Vermisste Person', { m: ['der Vermisste', 'den Vermissten', 'dem Vermissten'], w: ['die Vermisste', 'die Vermisste', 'der Vermissten'], x: ['die vermisste Person', 'die vermisste Person', 'der vermissten Person'] }]
   ];
   const WLV = [['ja', 'Ja'], ['unsicher', 'Nicht sicher'], ['nein', 'Nein']];
   /** Darstellung der Ausgabe: gegliederte Liste (Vorgabe) oder Fließtext. */
@@ -122,11 +124,11 @@
   const ANZAHL = [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5'], ['6', '6'], ['m', 'Mehr']];
   const ZAHLWORT = ['', 'eine', 'zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben', 'acht', 'neun', 'zehn'];
   /** Mehrzahl der Bezeichnung für den Einleitungssatz: [Mehrzahl, „einer von ihnen“ (Nominativ), „einen von ihnen“ (Akkusativ)]. */
-  const MEHRZAHL = { taeter: ['Täter', 'einer', 'einen'], tv: ['Tatverdächtige', 'einer', 'einen'], person: ['unbekannte Personen', 'eine', 'eine'], fahrer: ['Fahrzeugführer', 'einer', 'einen'] };
+  const MEHRZAHL = { vermisst: ['vermisste Personen', 'eine', 'eine'], taeter: ['Täter', 'einer', 'einen'], tv: ['Tatverdächtige', 'einer', 'einen'], person: ['unbekannte Personen', 'eine', 'eine'], fahrer: ['Fahrzeugführer', 'einer', 'einen'] };
 
   /* ======================= Text ======================= */
   /** Vorgabe für die Bezeichnung: in Verkehrsangelegenheiten die Fahrerin oder der Fahrer, sonst die Täterin oder der Täter. */
-  const bezOf = (b, art) => (BEZ.some(x => x[0] === (b && b.bez)) ? b.bez : art === 'verkehr' ? 'fahrer' : 'taeter');
+  const bezOf = (b, art) => (art === 'vermisst' ? 'vermisst' : BEZ.some(x => x[0] === (b && b.bez) && x[0] !== 'vermisst') ? b.bez : art === 'verkehr' ? 'fahrer' : 'taeter');
   /**
    * { nom, akk, dat } – „der Täter“ / „den Täter“ / „dem Täter“. Geht es um mehrere Personen, steht die Nummer dabei
    * („den Täter 2“); beschreiben alle dieselbe eine Person (b.solo, siehe ordnen), bleibt sie weg.
@@ -507,7 +509,9 @@
       .sort((x, y) => Number(zuvor.includes(y.n)) - Number(zuvor.includes(x.n))); // wer schon beschrieben hat, steht vorn
     const vor = namen2.length ? `<div class="w-chips sd-sugg">${namen2.map(c => `<button type="button" class="chip sm" data-sd="von" data-v="${esc(c.n)}" aria-pressed="${String(str(b.von) === c.n)}">${esc(c.n)}${c.r ? `<small class="sd-sm">${esc(c.r)}</small>` : ''}</button>`).join('')}</div>` : '';
     const bz = bezOf(b, data.art);
-    const bez = BEZ.filter(([k]) => k !== 'fahrer' || data.art !== 'straf' || bz === 'fahrer').map(([k, l]) => `<button type="button" class="chip" data-sd="setze" data-p="${base}.bez" data-v="${k}" aria-pressed="${String(bz === k)}">${esc(l)}</button>`).join('');
+    if (data.art === 'vermisst') return `<div class="w-q" data-q="von"><label class="w-lbl" for="pbVon">Wer beschreibt?</label><input class="input" id="pbVon" data-sk="${base}.von" value="${esc(b.von || '')}" placeholder="z. B. Frau Müller (Tochter)" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" maxlength="80">${vor}</div>
+      <div class="w-q" data-q="bez"><span class="w-lbl">Wer wird beschrieben?</span><p class="w-hint sd-hint">Die vermisste Person – hier gibt es nichts auszuwählen.</p></div>`;
+    const bez = BEZ.filter(([k]) => k !== 'vermisst' && (k !== 'fahrer' || data.art !== 'straf' || bz === 'fahrer')).map(([k, l]) => `<button type="button" class="chip" data-sd="setze" data-p="${base}.bez" data-v="${k}" aria-pressed="${String(bz === k)}">${esc(l)}</button>`).join('');
     const anz = data.anz, viele = B.length > 1 || gesamtZahl(anz) > 1;
     const anzQ = anzFrage(data, B, 'Auch wenn du nicht alle beschreibst – im Text steht dann z. B. „… drei Täter, von denen zwei beschrieben werden konnten“.');
     const hoch = Math.min(9, Math.max(4, gesamtZahl(anz) === Infinity ? 0 : gesamtZahl(anz), B.length, num(b.nr) || 0));
@@ -557,7 +561,9 @@
     const hin = !werte(b).length ? `Ohne jede Angabe steht im Text, dass ${F.nom} nicht beschrieben werden konnte.`
       : O.length ? `Offen geblieben: ${O.join(', ')}. Das steht nicht im Text und wird nicht verneint – dafür der eine Satz: ${satz}`
         : `Fügt den Satz an: ${satz}`;
-    return `<div class="w-q" data-q="sonst"><div class="w-chips"><button type="button" class="chip" data-sd="sonst" aria-pressed="${String(b.sonst === true)}">Sonst keine weiteren Angaben</button></div><p class="w-hint sd-hint">${esc(hin)}</p></div>
+    const sonst = `<div class="w-q" data-q="sonst"><div class="w-chips"><button type="button" class="chip" data-sd="sonst" aria-pressed="${String(b.sonst === true)}">Sonst keine weiteren Angaben</button></div><p class="w-hint sd-hint">${esc(hin)}</p></div>`;
+    if (data.art === 'vermisst') return sonst;
+    return `${sonst}
       <div class="w-q" data-q="wlv"><span class="w-lbl">Wahllichtbildvorlage</span><div class="w-chips"><button type="button" class="chip" data-sd="tog" data-p="${base}.wlv" aria-pressed="${String(!!b.wlv)}">Danach gefragt</button></div>${b.wlv ? `<div class="sd-sub"><span class="w-lbl">Würde ${has(b.von) ? esc(str(b.von)) : 'die Person'} ${esc(F.akk)} wiedererkennen? <i class="w-req" title="Pflicht">•</i></span><div class="w-seg" role="group" aria-label="Wiedererkennen">${eins(`${base}.wlvA`, b.wlvA, WLV, 'w-opt')}</div></div>` : ''}</div>`;
   }
   /**
@@ -605,7 +611,7 @@
     if (V.f === 'bart') return seite('Bart?', '', bartHtml(b, base));
     if (V.f === 'kl') return seite('Wie war die Person gekleidet?', '', klHtml(b, base));
     if (V.f === 'bm') return seite('Was fiel sonst auf?', 'Kann leer bleiben.', bmHtml(b, base));
-    if (V.f === 'ab') return seite('Zum Abschluss', 'Mehr nicht bekannt? Würde die Person wiedererkannt?', abHtml(data, b, base));
+    if (V.f === 'ab') return seite('Zum Abschluss', data.art === 'vermisst' ? 'Mehr nicht bekannt?' : 'Mehr nicht bekannt? Würde die Person wiedererkannt?', abHtml(data, b, base));
     return seite('Wer beschreibt wen?', '', werHtml(data, b, base, api, B));
   }
 

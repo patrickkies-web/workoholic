@@ -112,6 +112,7 @@
       let id; do { id = (feld === 'fz' ? 'f' : 'b') + Math.random().toString(36).slice(2, 8); } while (L.some(x => x && x.id === id));
       const b = { id }; if (has(o.von)) b.von = String(o.von).trim();
       const vorn = L.find(x => x && x.form); if (vorn) b.form = vorn.form; // dieselbe Darstellung wie die übrigen
+      if (o.vor && typeof m.zusatzVor === 'function') { let vor = null; try { vor = m.zusatzVor(type, d.data); } catch (e) { vor = null; } if (vor && typeof vor === 'object') { Object.assign(b, vor, { id }); if (has(o.von)) b.von = String(o.von).trim(); vorbelegt = true; } }
       L.push(b); nd.data.auf = id;
       if (has(o.an)) setP(d.data, o.an, [...bei, id]);
     } else if (!L.length && typeof m.zusatzVor === 'function') {
@@ -127,7 +128,7 @@
     syncVorgang(vg);
     open(nd.id);
     const n = MODULES[type].short || MODULES[type].name;
-    W().toast(vorbelegt ? `${n} – deine Angaben stehen schon drin` : neuVg ? `${n} – danach geht es zurück zur ${m.id === 'vuf' ? 'Unfallflucht' : m.short || m.name}` : n);
+    W().toast(vorbelegt ? `${n} – deine Angaben stehen schon drin` : neuVg ? `${n} – danach geht es zurück zur ${m.id === 'vuf' ? 'Unfallflucht' : m.id === 'vermisst' ? 'Vermisstensache' : m.short || m.name}` : n);
   }
   /** Vorgang abgleichen (Nummern, Kontext aus anderen Abschnitten) und alles Geänderte speichern. */
   function syncVorgang(vg) {
@@ -448,7 +449,7 @@
       case 'aktion': {
         const o = (R(f.o, d, item, base) || []).filter(x => x && MODULES[x[0]]);
         if (!o.length) return '';
-        return `<div class="w-q full w-preset w-aktion" data-q="${esc((base || '') + '~akt~' + (f.qid || ''))}">${f.l ? `<span class="w-lbl">${esc(R(f.l, d, item))}</span>` : ''}<div class="w-pre-row">${o.map(([typ, lab, sub, x]) => `<button type="button" class="w-pre${x && x.da ? ' on' : ''}" data-w="zusatz" data-v="${esc(typ)}"${x && has(x.von) ? ` data-von="${esc(x.von)}"` : ''}${x && has(x.an) ? ` data-an="${esc(x.an)}"` : ''}><b>${esc(lab)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`).join('')}</div>${f.h ? `<p class="w-hint">${esc(R(f.h, d, item))}</p>` : ''}</div>`;
+        return `<div class="w-q full w-preset w-aktion" data-q="${esc((base || '') + '~akt~' + (f.qid || ''))}">${f.l ? `<span class="w-lbl">${esc(R(f.l, d, item))}</span>` : ''}<div class="w-pre-row">${o.map(([typ, lab, sub, x]) => `<button type="button" class="w-pre${x && x.da ? ' on' : ''}" data-w="zusatz" data-v="${esc(typ)}"${x && has(x.von) ? ` data-von="${esc(x.von)}"` : ''}${x && has(x.an) ? ` data-an="${esc(x.an)}"` : ''}${x && x.vor ? ' data-vor="1"' : ''}><b>${esc(lab)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`).join('')}</div>${f.h ? `<p class="w-hint">${esc(R(f.h, d, item))}</p>` : ''}</div>`;
       }
       /* Eigenes Bedienelement eines Moduls (z. B. Zeichenfläche); das Modul füllt es über m.mount(el, k, data, api) */
       case 'custom': return `<div class="w-q full w-custom" data-custom="${esc(f.k)}"></div>`;
@@ -484,6 +485,8 @@
         const q = f.q ? `<div class="w-quick">${(f.q === 'heute' ? [['Heute', todayKey(0)], ['Gestern', todayKey(-1)]] : [['Gestern', todayKey(-1)], ['Heute', todayKey(0)]]).map(([l, val]) => `<button type="button" class="chip sm" data-set="${esc(k)}" data-v="${val}" data-fest="1" aria-pressed="${String(v === val)}">${l}</button>`).join('')}</div>` : '';
         return `${Q}${L(fid(k))}<input class="input" type="date" id="${fid(k)}" data-k="${esc(k)}" value="${esc(v ?? '')}">${q}</div>`;
       }
+      /* Datum mit Rädern: Tag · Monat · Jahr nebeneinander, Jahre von 1900 bis zum laufenden Jahr (wächst von selbst mit) */
+      case 'gebrad': return `${Q}${L()}${radHtml(k, d)}${f.h ? `<p class="w-hint">${esc(R(f.h, d, item))}</p>` : ''}</div>`;
       case 'time': {
         const q = f.q ? `<div class="w-quick"><button type="button" class="chip sm" data-set="${esc(k)}" data-v="__now" data-fest="1">Jetzt</button></div>` : '';
         return `${Q}${L(fid(k))}<input class="input" type="time" id="${fid(k)}" data-k="${esc(k)}" value="${esc(v ?? '')}">${q}</div>`;
@@ -980,6 +983,7 @@
     remember();
     layoutSentences();
     mountCustom(d, m);
+    mountRad(host);
   }
   const visibleKeys = (st, data) => st.fields.filter(f => !f.when || f.when(data)).map(f => f.k || f.text).join('|');
 
@@ -1154,6 +1158,52 @@
     ta.style.height = h + 'px';
   }
   /** Eigene Bedienelemente der Module einhängen; Änderungen laufen über api.set → verschlüsselt speichern. */
+  /* ---------- Datum mit Rädern ----------
+   * Drei Spalten zum Durchscrollen (wie am iPhone): Tag, Monat, Jahr. Oben steht jeweils „–“ (noch nicht gewählt). Das Datum
+   * (JJJJ-MM-TT) wird erst gesetzt, wenn alle drei gewählt sind; bis dahin merkt sich der Abschnitt die Teilauswahl unter
+   * „<Pfad>Rad“. Die Jahre reichen vom laufenden Jahr bis 1900 – jedes Jahr kommt von selbst eins dazu.
+   */
+  const RAD_H = 40, MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+  const radJahre = () => { const j = new Date().getFullYear(), a = []; for (let y = j; y >= 1900; y--) a.push(y); return a; };
+  /** [Tag, Monat, Jahr] – 0 = noch nicht gewählt; aus dem Datum, sonst aus der gemerkten Teilauswahl. */
+  function radTeile(d, k) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(getP(d, k) || ''));
+    if (m) return [+m[3], +m[2], +m[1]];
+    const t = String(getP(d, k + 'Rad') || '').split('|').map(Number);
+    return [t[0] || 0, t[1] || 0, t[2] || 0];
+  }
+  function radHtml(k, d) {
+    const [t, mo, j] = radTeile(d, k), J = radJahre(), ji = j ? J.indexOf(j) + 1 : 0;
+    const col = (teil, items, sel, lab) => `<div class="w-rad-col" data-rad="${esc(k)}" data-teil="${teil}" data-i="${sel}" tabindex="0" role="listbox" aria-label="${lab}">${items.map((x, i) => `<div class="w-rad-it${i === sel ? ' on' : ''}" data-i="${i}" role="option" aria-selected="${String(i === sel)}">${esc(x)}</div>`).join('')}</div>`;
+    return `<div class="w-rad" data-radbox="${esc(k)}">${col('t', ['–', ...Array.from({ length: 31 }, (x, i) => String(i + 1))], t, 'Tag')}${col('m', ['–', ...MONATE], mo, 'Monat')}${col('j', ['–', ...J.map(String)], Math.max(0, ji), 'Jahr')}<div class="w-rad-band" aria-hidden="true"></div></div>`;
+  }
+  /** Nach dem Zeichnen: Räder auf ihren Wert stellen und beim Ausrollen übernehmen. */
+  function mountRad(host) {
+    $$('.w-rad-col', host).forEach(col => {
+      col.scrollTop = (Number(col.dataset.i) || 0) * RAD_H;
+      let t = 0, raf = 0;
+      const mark = () => { raf = 0; const i = Math.round(col.scrollTop / RAD_H); col.querySelectorAll('.w-rad-it').forEach((el, n) => el.classList.toggle('on', n === i)); };
+      col.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(mark); clearTimeout(t); t = setTimeout(() => radSetzen(col), 180); }, { passive: true });
+      col.addEventListener('keydown', e => {
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        e.preventDefault();
+        const n = col.querySelectorAll('.w-rad-it').length, i = Math.max(0, Math.min(n - 1, Math.round(col.scrollTop / RAD_H) + (e.key === 'ArrowDown' ? 1 : -1)));
+        col.scrollTo({ top: i * RAD_H, behavior: 'smooth' });
+      });
+    });
+  }
+  function radSetzen(col) {
+    const d = doc(); if (!d || !col.isConnected) return;
+    const i = Math.round(col.scrollTop / RAD_H); if (Number(col.dataset.i) === i) return;
+    col.dataset.i = String(i);
+    const k = col.dataset.rad, box = col.closest('.w-rad'), wert = teil => Number(((box && box.querySelector(`[data-teil="${teil}"]`)) || { dataset: {} }).dataset.i || 0);
+    let t = wert('t'); const mo = wert('m'), ji = wert('j'), j = ji ? radJahre()[ji - 1] : 0;
+    if (t && mo && j) {
+      t = Math.min(t, new Date(j, mo, 0).getDate()); // 31. Februar → 28./29.
+      setP(d.data, k, `${j}-${pad(mo)}-${pad(t)}`); setP(d.data, k + 'Rad', undefined);
+    } else { setP(d.data, k, undefined); setP(d.data, k + 'Rad', t || mo || j ? `${t}|${mo}|${j}` : undefined); }
+    persist(false); renderMain();
+  }
   function mountCustom(d, m) {
     if (typeof m.mount !== 'function') return;
     $$('#wFields [data-custom]').forEach(el => {
@@ -1366,6 +1416,9 @@
       // Leiste der Abschnitte und „Zurück zur …“ (stehen in jedem Abschnitt): hinüberwechseln
       const sg = e.target.closest ? e.target.closest('[data-strang]') : null;
       if (sg) { strangWechsel(sg.dataset.strang); return; }
+      // Rad: Antippen eines Eintrags rollt ihn in die Mitte (übernommen wird beim Ausrollen)
+      const ri = e.target.closest ? e.target.closest('.w-rad-it') : null;
+      if (ri && ri.parentElement) { ri.parentElement.scrollTo({ top: Number(ri.dataset.i) * RAD_H, behavior: 'smooth' }); return; }
       // Kasten „Zum Weitergeben“ (steht in jedem Abschnitt): Kopieren und die Ankreuzliste gehören ihm, nicht der Maske darunter
       const wk = e.target.closest ? e.target.closest('.w-weiter') : null;
       if (wk) { if (e.target.closest('[data-weiter-kopie]')) { const z = weiterZiel(), t = z ? mod(z).weitergabe(z.data) : ''; if (has(t)) copy(t, e.target.closest('[data-weiter-kopie]')); else W().toast('Nichts angekreuzt'); } return; }
@@ -1385,7 +1438,7 @@
         if (a === 'new') newDoc(b.dataset.mod);
         else if (a === 'list') toList();
         else if (a === 'combine') combine();
-        else if (a === 'zusatz') zusatzAuf(b.dataset.v, { von: b.dataset.von, an: b.dataset.an });
+        else if (a === 'zusatz') zusatzAuf(b.dataset.v, { von: b.dataset.von, an: b.dataset.an, vor: b.dataset.vor === '1' });
         else if (a === 'prev') go(-1);
         else if (a === 'next') { hintMissing(); go(1); }
         else if (a === 'finish') finish();

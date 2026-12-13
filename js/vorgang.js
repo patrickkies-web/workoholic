@@ -82,7 +82,9 @@
     psychkg: { pos: 7, gibt: [], nimmt: ['kraefte', 'datum', 'leute', 'ort'], vorschlag: ['ort'] },
     gewahrsam: { pos: 8, gibt: [], nimmt: ['kraefte', 'datum', 'leute', 'ort', 'plaetze'], vorschlag: ['ort', 'plaetze'], kopf: d => !!(d && d.gw && d.gw.art) }, // Überschrift erst, wenn die Gewahrsamsart steht
     massnahmen: { pos: 9, gibt: [], nimmt: ['art', 'leute'], vorschlag: ['leute'], nr: true, zusatz: true },
-    vuf: { pos: 3.5, gibt: ['art', 'nutzung'], nimmt: ['beschreibungen', 'fahrzeuge'], einzeln: true }
+    vuf: { pos: 3.5, gibt: ['art', 'nutzung'], nimmt: ['beschreibungen', 'fahrzeuge'], einzeln: true },
+    // Vermisstensache: steht für sich; bindet die Personenbeschreibung der vermissten Person als Zusatzbaustein ein
+    vermisst: { pos: 3.6, gibt: ['art', 'nutzung'], nimmt: ['beschreibungen'], einzeln: true }
   };
   const TYPEN = Object.keys(MATRIX).sort((a, b) => MATRIX[a].pos - MATRIX[b].pos);
   const STANDARD = ['anzeige', 'eintreffen', 'sch'];
@@ -441,7 +443,7 @@
     const anlass = ea ? str(get(ea.doc.data, 'einsatz.anlass')) : '';
     if (anlass) return ['Vorgang', anlass.length > 48 ? anlass.slice(0, 47).replace(/\s+\S*$/, '') + ' …' : anlass, has(get(ea.doc.data, 'einsatz.datum')) ? fmtDate(get(ea.doc.data, 'einsatz.datum')) : ''].filter(Boolean).join(' · ');
     // Unfallflucht mit Beschreibungen: wie die Unfallflucht selbst („VUF · Bahnhofstraße 9 · Rheda-Wiedenbrück · 29.11.2026“)
-    const vu = T.find(t => t.doc.type === 'vuf');
+    const vu = T.find(t => t.doc.type === 'vuf' || t.doc.type === 'vermisst');
     if (vu) { let s = ''; try { s = vu.m.title(vu.doc.data) || ''; } catch (e) { s = ''; } if (s) return s; }
     const mit = T.find(t => arr(t.doc.data.personen).some(p => p && has(p.nachname)));
     if (mit) { let s = ''; try { s = mit.m.title(mit.doc.data) || ''; } catch (e) { s = ''; } const n = s.split(' – ')[1]; if (n) return `Vorgang – ${n}`; }

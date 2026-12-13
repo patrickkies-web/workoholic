@@ -3,17 +3,24 @@
  * ---------------------------------------------------------------
  * Reine Daten + Textlogik, kein DOM. Wird von js/writer.js gerendert.
  *
- * Aufbau nach Dringlichkeit (geprüft durch DGL Wachdienst, KK-Leitung Vermisstensachen, Leitstelle,
- * Effizienz- und Qualitätsprüfung):
- *  Phase „Sofort“   – wer, Gefahr, wann/wo zuletzt, Beschreibung, Bei Antreffen → Fahndungstext live zum Durchgeben.
- *  Phase „Lage“     – Gesundheit & Gefährdung, Sorge (Minderjährige), Absuche & Erstmaßnahmen, Ziele/Umfeld,
- *                     Fahrzeuge, Lichtbild & Vorgeschichte.
- *  Phase „Aufnahme“ – Anzeigenerstatter, Meldung, Wohnanschrift, Rufname & Kräfte.
- * Ausgaben: Übersicht (Format des VUF-Assistenten, ohne Telefonnummern), Kurzsachverhalt (indirekte Rede),
- * Fahndungstext (Gefahr zuerst, ohne Diagnosen), offene Punkte (Gefahren → Erstmaßnahmen → Lücken →
- * Plausibilität → Übergabe an die Sachbearbeitung), Personalien gesondert.
- * Alle Ausgaben werten nur sichtbare Antworten aus: wer „Ja“ wieder auf „Nein“ stellt, hinterlässt keine
- * Gefahrenhinweise aus versteckten Folgefragen (prune).
+ * Geordnet abgefragt, ohne Springen – je Kategorie eine oder mehrere Seiten, unter jeder Seite der Text dieser Seite zum
+ * Kopieren:
+ *   Person         Wer wird vermisst? (Geburtsdatum mit Rädern) · Von wo abgängig? (Anschrift, Wohnort und/oder Ort mit
+ *                  besonderer Bedeutung wie Altenheim, Jugendeinrichtung …)
+ *   Gefahr         Anlass zur Sorge (Lebensbereich verlassen, Aufenthalt unbekannt, typische Lagen) · Anhaltspunkte für eine
+ *                  Gefahr (Baukasten: Hilflosigkeit, Eigengefährdung, mögliche Straftat, möglicher Unglücksfall, untypisches
+ *                  Verhalten – frei kombinierbar; bei Minderjährigen ist die Gefahr grundsätzlich anzunehmen) · Einzelheiten
+ *                  (nur, wenn ein Anhaltspunkt sie braucht: Medikamente, Suizid, Gefahrenstellen, Dritte, Sorgerecht)
+ *   Sichtung       Wann und wo zuletzt gesehen (Abgängigkeitsort als Chip, wo genau, wie, von wem) · Wie entfernt
+ *                  (Fortbewegung, Mittel, wie gut zu Fuß, allein?) · Handy, Ortung, Lichtbild (Teamwire)
+ *   Beschreibung   Personenbeschreibung (Zusatzbaustein, fest für die vermisste Person) mit Kleidung witterungsgerecht,
+ *                  Hilfsmitteln und Social Media · Wichtig für antreffende Kräfte (mit Fahndungstext)
+ *   Hinweisgeber   Wer hat die meisten Angaben gemacht? (Name, Aufenthaltsort mit Adresseingabe, Telefon, Rolle mit
+ *                  Vorschlägen passend zu Alter und Abgängigkeitsort)
+ *   Suche          Geruchsträger und Absuche, Rückmeldung · Anlaufadressen (mit Adresseingabe) · Mitgeführt/zurückgelassen
+ *   Aufnahme       Meldung, Rufname, Kräfte
+ * Ausgaben: Übersicht (ohne Telefonnummern), Kurzsachverhalt (indirekte Rede), Fahndungstext (Gefahr zuerst, ohne
+ * Diagnosen), offene Punkte, Personalien gesondert. Ausgewertet wird nur, was sichtbar beantwortet ist (prune).
  */
 (function (root) {
   'use strict';
@@ -23,6 +30,7 @@
   const str = v => (v == null ? '' : String(v)).replace(/\s+/g, ' ').trim();
   const has = v => str(v) !== '';
   const arr = v => (Array.isArray(v) ? v : []);
+  const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
   const pad = n => String(n).padStart(2, '0');
   const cap = s => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
   const endDot = s => { s = str(s); return !s ? '' : /[.!?:]$/.test(s) ? s : s + '.'; };
@@ -37,36 +45,93 @@
   const clip = (s, n = 160) => { s = String(s == null ? '' : s).replace(/\s*[\r\n]+\s*/g, '; ').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1).replace(/[\s,;]+\S*$/, '') + ' …' : s; };
   const jnu = v => ({ ja: 'ja', nein: 'nein', unbekannt: 'nicht bekannt' }[v] || '');
   const nameOf = p => [str(p && p.vorname), str(p && p.nachname)].filter(Boolean).join(' ');
-  const items = (d, k) => arr(get(d, k)).map(x => str(x && typeof x === 'object' ? x.t : x)).filter(Boolean);
   const labelsOf = (opts, vals) => arr(vals).map(v => (opts.find(o => o[0] === v) || [])[1]).filter(Boolean);
   const jahre = n => `${n} ${n === 1 ? 'Jahr' : 'Jahre'}`;
+  /** Vergleich unabhängig von der Reihenfolge der Schlüssel – der Tresor legt Objekte sortiert ab. */
+  const stabil = v => (Array.isArray(v) ? '[' + v.map(stabil).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + stabil(v[k])).join(',') + '}' : JSON.stringify(v ?? null));
+  /** Anschrift (Adresseingabe) als Zeile: „Musterstraße 12, 33378 Rheda-Wiedenbrück (Ortsteil Wiedenbrück)“; Text bleibt Text. */
+  function adr(o) {
+    if (typeof o === 'string') return str(o);
+    o = obj(o);
+    const strasse = [str(o.strasse), str(o.hausnr)].filter(Boolean).join(' '), ort = [str(o.plz), str(o.ort)].filter(Boolean).join(' ');
+    const ot = str(o.ortsteil) && str(o.ortsteil) !== '-' && str(o.ortsteil) !== str(o.ort) ? ` (Ortsteil ${str(o.ortsteil)})` : '';
+    return [strasse, ort].filter(Boolean).join(', ') + (ort ? ot : '');
+  }
+  const adrDa = o => has(adr(o));
 
   /* ======================= Auswahllisten ======================= */
   const JN = [['ja', 'Ja'], ['nein', 'Nein']];
   const JNU = [['ja', 'Ja'], ['nein', 'Nein'], ['unbekannt', 'Unbekannt']];
   const opts = a => a.map(x => [x, x]);
-  const STATUR = ['zierlich', 'schlank', 'normal', 'athletisch', 'kräftig', 'korpulent'];
-  const GLATZE = 'kein Haar / Glatze';
-  const HAARFARBE = ['blond', 'dunkelblond', 'braun', 'dunkelbraun', 'schwarz', 'rot', 'grau', 'weiß', 'grau meliert', GLATZE];
-  const HAARLAENGE = ['sehr kurz', 'kurz', 'mittellang', 'lang', 'sehr lang'];
-  const FORT = [['zu Fuß', 'zu Fuß'], ['mit dem Fahrrad', 'Fahrrad'], ['mit dem Pkw', 'Pkw'], ['mit öffentlichen Verkehrsmitteln', 'Bus / Bahn'], ['unbekannt', 'unbekannt']];
-  const ANLASS = [['orient', 'orientierungslos / Demenz'], ['suizid', 'Suizidgefahr'], ['med', 'lebenswichtige Medikamente'], ['hilflos', 'hilflos / körperlich eingeschränkt'], ['witterung', 'nicht witterungsgerecht gekleidet'], ['straftat', 'Hinweis auf Straftat'], ['unfall', 'Hinweis auf Unfall'], ['untypisch', 'völlig untypisches Verhalten'], ['keine', 'keine Gefahr erkennbar']];
-  const GEFORTE = [['gewaesser', 'Gewässer'], ['bahn', 'Bahnstrecke'], ['bruecke', 'Brücke / Höhe'], ['autobahn', 'Autobahn / Schnellstraße'], ['wald', 'Wald / Feld']];
-  const MERKMALE = [['brille', 'Brille'], ['bart', 'Bart'], ['tattoo', 'Tattoo'], ['narbe', 'Narbe'], ['piercing', 'Piercing'], ['hoergeraet', 'Hörgerät'], ['zahn', 'Zahnprothese / -spange']];
-  const HILFE = [['rollator', 'Rollator'], ['rollstuhl', 'Rollstuhl'], ['stock', 'Gehstock'], ['emobil', 'E-Mobil'], ['hund', 'Hund dabei'], ['tasche', 'Rucksack / Tasche']];
+  /** Abgängigkeitsort: Wohnort und/oder Ort mit besonderer Bedeutung – beides zugleich ist möglich. */
+  const ORTSART = [['wohnort', 'Wohnort'], ['besonders', 'Ort mit besonderer Bedeutung']];
+  const ORTSTYP = [['altenheim', 'Altenheim'], ['pflegeheim', 'Pflegeheim'], ['betreut', 'Betreutes Wohnen'], ['demenzwg', 'Demenz-WG'], ['krankenhaus', 'Krankenhaus'], ['psychiatrie', 'Psychiatrische Klinik'], ['jugend', 'Jugendhilfeeinrichtung / Wohngruppe'], ['kinderheim', 'Kinderheim'], ['behinderung', 'Wohnheim für Menschen mit Behinderung'], ['schule', 'Schule'], ['kita', 'Kita'], ['unterkunft', 'Flüchtlingsunterkunft'], ['obdach', 'Obdachlosenunterkunft'], ['arbeit', 'Arbeitsstelle / Werkstatt'], ['anders', 'Anderer Ort']];
+  const PFLEGE = ['altenheim', 'pflegeheim', 'betreut', 'demenzwg', 'behinderung'];
+  const FORT = [['zu Fuß', 'zu Fuß'], ['mit dem Fahrrad', 'Fahrrad'], ['mit einem E-Scooter', 'E-Scooter'], ['mit dem Pkw', 'Pkw'], ['mit öffentlichen Verkehrsmitteln', 'Bus / Bahn'], ['mit einem Taxi oder Fahrdienst', 'Taxi / Fahrdienst'], ['unbekannt', 'unbekannt']];
+  const GEH = [['gut', 'gut zu Fuß'], ['langsam', 'langsam, nur kurze Strecken'], ['gehhilfe', 'mit Rollator / Gehhilfe'], ['rollstuhl', 'im Rollstuhl'], ['unbekannt', 'unbekannt']];
+  const BEGL = [['allein', 'allein'], ['begleitet', 'in Begleitung'], ['unbekannt', 'unbekannt']];
+  const SICHTART = [['gesehen', 'persönlich gesehen'], ['telefon', 'Telefonat'], ['nachricht', 'Nachricht / online'], ['kamera', 'Kamera']];
+  const ANRUF = [['klingelt', 'klingelt, nimmt nicht ab'], ['aus', 'aus / Mailbox'], ['nicht', 'noch nicht versucht']];
+  const ORTUNG_WIE = ['„Wo ist?“-App', 'Google-Standortfreigabe', 'Smartwatch / GPS-Tracker', 'Hausnotruf / Notrufuhr', 'Fahrzeug-App'];
+  const HILFE = [['rollator', 'Rollator'], ['rollstuhl', 'Rollstuhl'], ['stock', 'Gehstock'], ['brille', 'Brille'], ['hoergeraet', 'Hörgerät'], ['emobil', 'E-Mobil'], ['hund', 'Hund dabei'], ['tasche', 'Rucksack / Tasche']];
+  const SOCIAL = ['Instagram', 'TikTok', 'Snapchat', 'WhatsApp', 'Facebook', 'Telegram', 'Discord'];
   const VERHALTEN = [['orientierungslos', 'orientierungslos'], ['aengstlich', 'ängstlich / flüchtet'], ['aggressiv', 'aggressiv'], ['abwehrend', 'wehrt Hilfe ab'], ['ruhig', 'ruhig / unauffällig']];
   const VORGEHEN = [['betreuen', 'festhalten und betreuen'], ['rtw', 'RTW hinzuziehen'], ['eigensicherung', 'Eigensicherung, nicht allein lassen'], ['melden', 'nicht ansprechen – nur melden'], ['feststellen', 'nur Aufenthalt und Wohlergehen feststellen']];
-  const ANRUF = [['klingelt', 'klingelt, nimmt nicht ab'], ['aus', 'aus / Mailbox'], ['nicht', 'noch nicht versucht']];
-  const ORTUNG = [['freigabe', 'Standortfreigabe der Familie'], ['app', '„Wo ist?“ / Google'], ['uhr', 'Smartwatch / GPS-Tracker'], ['auto', 'Fahrzeug-App']];
-  const ABGESUCHT = [['wohnung', 'Wohnung / Haus'], ['keller', 'Keller / Dachboden'], ['garage', 'Garage / Garten / Nebengebäude'], ['fz', 'Fahrzeuge'], ['nah', 'Nahbereich']];
-  const MASSN = [['lst', 'Leitstelle informiert'], ['funk', 'Funkfahndung'], ['kh', 'Krankenhäuser / Gewahrsam abgefragt'], ['ortung', 'Standortermittlung angeregt'], ['hunde', 'Mantrailer / Rettungshunde'], ['luft', 'Hubschrauber / Drohne'], ['jugendamt', 'Jugendamt'], ['bpol', 'Bundespolizei / DB'], ['kk', 'Kriminalwache / KK informiert']];
-  const MIT = [['ausweis', 'Ausweis'], ['geld', 'Geldbörse / Bargeld'], ['karte', 'EC-/Kreditkarte'], ['ticket', 'Fahrkarte / Deutschlandticket'], ['gepaeck', 'Gepäck / Rucksack'], ['medis', 'Medikamente']];
-  const ZURUECK = [['handy', 'Handy'], ['geld', 'Geldbörse'], ['brille', 'Brille'], ['medis', 'Medikamente'], ['nachricht', 'Abschiedsnachricht / Brief']];
-  const HINTERGRUND = [['streit', 'Streit / Konflikt'], ['trennung', 'Trennung'], ['schule', 'Schule / Arbeit'], ['geld', 'Schulden / Geldsorgen'], ['sucht', 'Alkohol / Drogen'], ['gewalt', 'häusliche Gewalt']];
+  const ABGESUCHT = [['raeume', 'alle zugänglichen Räume'], ['umfeld', 'Umfeld'], ['grundstueck', 'Grundstück des Gebäudes'], ['garage', 'Garage'], ['garten', 'Garten'], ['neben', 'Nebengebäude'], ['fz', 'Fahrzeuge'], ['nah', 'Nahbereich']];
+  const MIT = [['ausweis', 'Ausweis'], ['geld', 'Geldbörse / Bargeld'], ['karte', 'EC-/Kreditkarte'], ['ticket', 'Fahrkarte / Deutschlandticket'], ['gepaeck', 'Gepäck / Rucksack'], ['medis', 'Medikamente'], ['schluessel', 'Schlüssel']];
+  const ZURUECK = [['handy', 'Handy'], ['geld', 'Geldbörse'], ['brille', 'Brille'], ['medis', 'Medikamente'], ['schluessel', 'Schlüssel'], ['nachricht', 'Abschiedsnachricht / Brief']];
   const SORGE = [['beide', 'beide Eltern'], ['mutter', 'Mutter allein'], ['vater', 'Vater allein'], ['vormund', 'Vormund / Jugendamt'], ['unbekannt', 'unbekannt']];
   const MELDEWEG = [['vorort', 'vor Ort'], ['telefon', 'telefonisch'], ['wache', 'auf der Wache']];
   const GRADE = ['PK', 'PKin', 'POK', 'POKin', 'PHK', 'PHKin', 'KA', 'KAin', 'PR', 'PRin', 'EPHK', 'EPHKin'];
-  const KLEIDUNG = ['Mütze', 'Kapuze', 'Jacke', 'Mantel', 'Kapuzenpulli', 'Pullover', 'T-Shirt', 'Jeans', 'Jogginghose', 'Rock', 'Turnschuhe', 'Stiefel', 'Hausschuhe', 'Schlafanzug'];
+
+  /* ======================= Anlass zur Sorge: Baukasten ======================= */
+  /*
+   * Vermisst ist, wer den gewohnten oder zugewiesenen Lebensbereich verlassen hat, dessen Aufenthalt unbekannt ist und bei
+   * dem eine Gefahr für Leib oder Leben anzunehmen ist – etwa als Opfer einer Straftat, bei einem Unglücksfall, bei
+   * Hilflosigkeit oder bei Suizidabsicht. Bei Minderjährigen ist die Gefahr grundsätzlich anzunehmen (Alter), weitere
+   * Anhaltspunkte kommen hinzu. Die Anhaltspunkte sind frei kombinierbar; daraus entsteht die Begründung.
+   *   s = Aussage über die Person ohne Satzgegenstand („ist …“, „hat …“) · u = Satz ohne die Person · f = Stichwort für den Funk
+   * Innerhalb einer Gruppe stehen gleiche Verben nebeneinander – so lassen sie sich zusammenziehen („ist A und B“).
+   */
+  const GRUPPEN = [['hilflos', 'Hilflosigkeit'], ['suizid', 'Eigengefährdung'], ['straftat', 'Mögliche Straftat'], ['unglueck', 'Möglicher Unglücksfall'], ['untypisch', 'Untypisches Verhalten']];
+  const IND = [
+    { k: 'demenz', g: 'hilflos', c: 'Demenz / orientierungslos', s: 'ist an Demenz erkrankt bzw. orientierungslos', f: 'orientierungslos' },
+    { k: 'koerper', g: 'hilflos', c: 'körperlich eingeschränkt / gebrechlich', s: 'ist körperlich eingeschränkt bzw. gebrechlich', f: 'hilflos' },
+    { k: 'geistig', g: 'hilflos', c: 'geistig beeinträchtigt', s: 'ist geistig beeinträchtigt', f: 'hilflos' },
+    { k: 'witterung', g: 'hilflos', c: 'nicht witterungsgerecht gekleidet', s: 'ist nicht witterungsgerecht gekleidet', f: 'nicht witterungsgerecht gekleidet' },
+    { k: 'medis', g: 'hilflos', c: 'auf lebenswichtige Medikamente angewiesen', s: 'ist auf lebenswichtige Medikamente angewiesen', f: 'medizinischer Notfall möglich' },
+    { k: 'fremd', g: 'hilflos', c: 'ortsfremd / Sprachbarriere', s: 'ist ortsfremd oder der deutschen Sprache kaum mächtig', f: 'ortsfremd' },
+    { k: 'psych', g: 'hilflos', c: 'akute psychische Krise', s: 'befindet sich in einer akuten psychischen Krise', f: 'psychische Ausnahmesituation' },
+    { k: 'rausch', g: 'hilflos', c: 'unter Alkohol- / Drogeneinfluss', s: 'steht unter Alkohol- oder Drogeneinfluss', f: 'unter Alkohol- oder Drogeneinfluss' },
+    { k: 'suizidAnk', g: 'suizid', c: 'Suizidabsicht geäußert', s: 'hat Suizidabsichten geäußert', f: 'Suizidgefahr' },
+    { k: 'abschied', g: 'suizid', c: 'Abschiedsnachricht / -brief', s: 'hat eine Abschiedsnachricht hinterlassen', f: 'Suizidgefahr' },
+    { k: 'versuch', g: 'suizid', c: 'frühere Suizidversuche', s: 'hat früher bereits Suizidversuche unternommen', f: 'Suizidgefahr' },
+    { k: 'krise', g: 'suizid', c: 'akute Lebenskrise (Trennung, Todesfall, Schulden)', s: 'befindet sich in einer akuten Lebenskrise', f: '' },
+    { k: 'dritte', g: 'straftat', c: 'Hinweise auf Mitnahme durch Dritte', u: 'Es gibt Hinweise auf eine Mitnahme durch Dritte.', f: 'Straftat nicht ausgeschlossen' },
+    { k: 'bedroht', g: 'straftat', c: 'vorher bedroht / Streit', u: 'Zuvor kam es zu einer Bedrohung bzw. einem Streit.', f: 'Straftat nicht ausgeschlossen' },
+    { k: 'fremdkontakt', g: 'straftat', c: 'Kontakt zu Unbekannten (z. B. Internet)', u: 'Es bestand Kontakt zu unbekannten Personen, etwa über das Internet.', f: 'Straftat nicht ausgeschlossen' },
+    { k: 'sorgerecht', g: 'straftat', c: 'Sorgerechtsstreit (Kindesentziehung)', u: 'Es besteht ein Sorgerechtsstreit; eine Kindesentziehung ist nicht auszuschließen.', f: 'Kindesentziehung möglich' },
+    { k: 'gewalt', g: 'straftat', c: 'Gewalt im persönlichen Umfeld', u: 'Im persönlichen Umfeld kam es zu Gewalt.', f: 'Straftat nicht ausgeschlossen' },
+    { k: 'notfall', g: 'unglueck', c: 'Erkrankung mit Notfallrisiko (Herz, Diabetes, Epilepsie)', s: 'leidet an einer Erkrankung mit Notfallrisiko', f: 'medizinischer Notfall möglich' },
+    { k: 'gefahrort', g: 'unglueck', c: 'Gewässer, Bahn oder Schnellstraße in der Nähe', u: 'In der Nähe befinden sich Gewässer, Bahnstrecken oder Schnellstraßen.', f: 'Gefahrenstellen in der Nähe' },
+    { k: 'wetter', g: 'unglueck', c: 'Dunkelheit, Kälte, Glätte oder Unwetter', u: 'Es herrschen Dunkelheit, Kälte, Glätte oder Unwetter.', f: '' },
+    { k: 'riskant', g: 'unglueck', c: 'riskante Unternehmung (Baden, Wandern)', u: 'Eine riskante Unternehmung, etwa Baden oder Wandern, ist möglich.', f: 'Unfall möglich' },
+    { k: 'kontakt', g: 'untypisch', c: 'Kontakt abgebrochen, vorher alles in Ordnung', s: 'hat den Kontakt völlig abgebrochen, obwohl vorher nachweisbar alles in Ordnung war', f: '' },
+    { k: 'termine', g: 'untypisch', c: 'Termine, Arbeit oder Schule versäumt', s: 'hat Termine bzw. Arbeit oder Schule versäumt', f: '' },
+    { k: 'liegen', g: 'untypisch', c: 'Handy, Geldbörse oder Medikamente zurückgelassen', s: 'hat Handy, Geldbörse oder Medikamente zurückgelassen', f: '' },
+    { k: 'versorgt', g: 'untypisch', c: 'Kinder oder Haustiere unversorgt', s: 'hat Kinder bzw. Haustiere unversorgt zurückgelassen', f: '' },
+    { k: 'nieweg', g: 'untypisch', c: 'war noch nie ohne Nachricht weg', s: 'war noch nie ohne Nachricht weg', f: '' }
+  ];
+  const IND_K = new Set(IND.map(x => x.k));
+  /** Typische Lagen: ein Tipp kreuzt die passenden Anhaltspunkte an (und lässt die übrigen stehen). */
+  const LAGEN = [
+    ['Dement aus der Einrichtung', ['demenz']],
+    ['Kind kommt nicht nach Hause', ['nieweg']],
+    ['Leicht bekleidet in der Kälte', ['witterung', 'wetter']],
+    ['Lebenswichtige Medikamente', ['medis']],
+    ['Kontakt untypisch abgebrochen', ['kontakt']],
+    ['Suizid angekündigt', ['suizidAnk']]
+  ];
 
   /* ======================= Ableitungen ======================= */
   const vm = d => get(d, 'vm') || {};
@@ -85,27 +150,35 @@
   const ageEst = d => vmAgeGeb(d) == null && vmAge(d) != null;
   const minor = d => { const a = vmAge(d); return a != null && a < 18; };
   const adult = d => { const a = vmAge(d); return a != null && a >= 18; };
-  const anlass = d => arr(get(d, 'gef.anlass'));
+  const ind = d => arr(get(d, 'gef.ind')).filter(k => IND_K.has(k));
+  const hatInd = (d, ...ks) => ind(d).some(k => ks.includes(k));
+  const indGruppe = (d, gk) => IND.filter(x => x.g === gk && ind(d).includes(x.k));
   const fort = d => get(d, 'sicht.fort');
-  const ER = d => (g(d) === 'm' ? 'Er' : g(d) === 'w' ? 'Sie' : 'Die vermisste Person');
-  const er = d => (g(d) === 'm' ? 'er' : g(d) === 'w' ? 'sie' : 'die vermisste Person');
+  /** Fürwörter zur vermissten Person. */
+  const P = d => (g(d) === 'm' ? { ER: 'Er', er: 'er', sein: 'sein', seinen: 'seinen' } : g(d) === 'w' ? { ER: 'Sie', er: 'sie', sein: 'ihr', seinen: 'ihren' } : { ER: 'Die vermisste Person', er: 'die vermisste Person', sein: 'ihr', seinen: 'ihren' });
+  const ER = d => P(d).ER;
+  const er = d => P(d).er;
   const meldeTs = d => tsOf(get(d, 'einsatz.datum'), get(d, 'einsatz.zeit'));
   const sichtTs = d => (has(get(d, 'sicht.datum')) && has(get(d, 'sicht.zeit')) ? tsOf(get(d, 'sicht.datum'), get(d, 'sicht.zeit')) : null);
-  /** Größe in cm aus Zahl oder Text („1,80“, „ca. 180“, „180 cm“). */
-  function groesse(d) {
-    const raw = str(get(d, 'aus.groesse')); if (!raw) return null;
-    let n = Number(raw.replace(/ca\.?/i, '').replace(/cm/i, '').replace(',', '.').trim());
-    if (!Number.isFinite(n)) return null;
-    if (n > 0 && n < 3) n *= 100;
-    n = Math.round(n);
-    return n >= 40 && n <= 230 ? n : null;
+  /* Abgängigkeitsort */
+  const abArt = d => arr(get(d, 'ab.art'));
+  const abWohn = d => abArt(d).includes('wohnort');
+  const abBes = d => abArt(d).includes('besonders');
+  const abTyp = d => (abBes(d) ? (get(d, 'ab.typ') === 'anders' ? str(get(d, 'ab.typX')) : labelsOf(ORTSTYP, [get(d, 'ab.typ')])[0] || '') : '');
+  const abName = d => (abBes(d) ? str(get(d, 'ab.name')) : '');
+  const abAdr = d => adr(get(d, 'ab.adr'));
+  /** Kurzname für Chips: „Seniorenzentrum St. Anna“ · „Altenheim“ · „Wohnanschrift“. */
+  const abKurz = d => abName(d) || abTyp(d) || (abWohn(d) ? 'Wohnanschrift' : abAdr(d) ? 'Abgängigkeitsanschrift' : '');
+  /** In Klammern hinter „Abgängigkeitsort“: Bezeichnung, Art, Anschrift. */
+  const abKlammer = d => [abName(d), abName(d) ? abTyp(d) : abTyp(d), abAdr(d)].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', ');
+  /** Wohnanschrift: eigene Angabe, sonst der Abgängigkeitsort, wenn er der Wohnort ist; alte Fälle: Freitext. */
+  const wohnAdr = d => adr(get(d, 'vm.wohn')) || (abWohn(d) ? abAdr(d) : '') || str(get(d, 'vm.anschrift'));
+  /* Sichtung */
+  function sichtOrt(d, kurzForm) {
+    const wo = get(d, 'sicht.wo'), genau = str(get(d, 'sicht.ort'));
+    if (wo === 'ab') { const k = kurzForm ? abKurz(d) : abKlammer(d); return `am Abgängigkeitsort${k ? ` (${k})` : ''}${genau ? `, ${genau}` : ''}`; }
+    return genau;
   }
-  const hair = d => {
-    const f = get(d, 'aus.haarfarbe'), l = get(d, 'aus.haarlaenge');
-    if (f === GLATZE) return 'Glatze';
-    const a = [has(l) ? l + 'e' : '', has(f) ? f + 'e' : ''].filter(Boolean);
-    return a.length ? a.join(', ') + ' Haare' : '';
-  };
   /** „heute“ / „gestern“ bezogen auf den Meldetag, sonst Datum. */
   function relDay(iso, d) {
     const r = tsOf(refIso(d), '12:00'), t = tsOf(iso, '12:00'); if (r == null || t == null) return fmtDate(iso);
@@ -121,8 +194,6 @@
     if (min < 48 * 60) return `seit ca. ${Math.round(min / 60)} Std.`;
     return `seit ca. ${Math.round(min / 1440)} Tagen`;
   }
-  /** Ort der Sichtung; „an der Wohnanschrift“ wird um die Anschrift ergänzt (für Funk nur die Straße). */
-  const sichtOrt = (d, kurzForm) => { const o = str(get(d, 'sicht.ort')); if (!o) return ''; let an = str(get(d, 'vm.anschrift')); if (kurzForm) an = an.split(',')[0].trim(); return /wohnanschrift/i.test(o) && an ? `${o} (${an})` : o; };
   /** Schnellwahl „vor … Std“ – rechnet von der Meldung zurück, auch über Mitternacht. */
   function relPresets(d) {
     const base = meldeTs(d) || Date.now();
@@ -131,193 +202,231 @@
       return [min < 60 ? `vor ${min} Min` : `vor ${min / 60} Std`, { 'sicht.datum': isoOf(rounded), 'sicht.zeit': hmOf(rounded) }, `${relDay(isoOf(rounded), d)} ${hmOf(rounded)}`];
     });
   }
+  /* Hinweisgeber/in */
+  const hg = d => get(d, 'hg') || {};
+  const hgName = d => nameOf(hg(d));
+  const hgAdr = d => adr(get(d, 'hg.adr')) || str(get(d, 'hg.anschrift'));
+  /** Rolle zur vermissten Person – Vorschläge passend zu Abgängigkeitsort, Alter und Geschlecht der hinweisgebenden Person. */
+  function rollen(d) {
+    const w = get(d, 'hg.geschlecht') === 'w', m = get(d, 'hg.geschlecht') === 'm', a = vmAge(d), typ = abBes(d) ? get(d, 'ab.typ') : '', R = [];
+    const x = (mm, ww, xx) => (w ? ww : m ? mm : xx);
+    if (PFLEGE.includes(typ)) R.push(x('Pfleger', 'Pflegerin', 'Pflegekraft'), x('Einrichtungsleiter', 'Einrichtungsleiterin', 'Einrichtungsleitung'));
+    if (typ === 'krankenhaus' || typ === 'psychiatrie') R.push(x('Krankenpfleger', 'Krankenpflegerin', 'Pflegekraft'), x('Stationsarzt', 'Stationsärztin', 'Stationsarzt/-ärztin'));
+    if (typ === 'jugend' || typ === 'kinderheim') R.push(x('Betreuer der Wohngruppe', 'Betreuerin der Wohngruppe', 'Betreuer/in der Wohngruppe'), x('Erzieher', 'Erzieherin', 'Erzieher/in'));
+    if (typ === 'schule' || typ === 'kita') R.push(x('Lehrer', 'Lehrerin', 'Lehrer/in'), x('Erzieher', 'Erzieherin', 'Erzieher/in'));
+    if (typ === 'arbeit') R.push(x('Arbeitskollege', 'Arbeitskollegin', 'Arbeitskollege/-in'), x('Vorgesetzter', 'Vorgesetzte', 'Vorgesetzte/r'));
+    if (typ === 'unterkunft' || typ === 'obdach') R.push(x('Mitarbeiter der Unterkunft', 'Mitarbeiterin der Unterkunft', 'Mitarbeiter/in der Unterkunft'));
+    if (a != null && a < 18) R.push(x('Vater', 'Mutter', 'Elternteil'), x('Erziehungsberechtigter', 'Erziehungsberechtigte', 'Erziehungsberechtigte/r'), x('Großvater', 'Großmutter', 'Großelternteil'), x('Bruder', 'Schwester', 'Geschwister'));
+    else if (a != null && a >= 65) R.push(x('Sohn', 'Tochter', 'Kind'), x('Ehemann', 'Ehefrau', 'Ehepartner/in'), x('Enkel', 'Enkelin', 'Enkel/in'), x('gesetzlicher Betreuer', 'gesetzliche Betreuerin', 'gesetzliche Betreuung'), x('Nachbar', 'Nachbarin', 'Nachbar/in'));
+    else R.push(x('Ehemann', 'Ehefrau', 'Ehepartner/in'), x('Lebensgefährte', 'Lebensgefährtin', 'Lebensgefährte/-in'), x('Vater', 'Mutter', 'Elternteil'), x('Sohn', 'Tochter', 'Kind'), x('Bruder', 'Schwester', 'Geschwister'), x('Mitbewohner', 'Mitbewohnerin', 'Mitbewohner/in'), x('Freund', 'Freundin', 'Freund/in'));
+    if (!PFLEGE.includes(typ) && a != null && a >= 65) R.push(x('Pfleger', 'Pflegerin', 'Pflegekraft'));
+    return [...new Set(R)].slice(0, 9).map(r => [r, r]);
+  }
+  /* Personenbeschreibung (Zusatzbaustein im Vorgang; Stand in data.pbd) */
+  const PBK = () => root.WPB && root.WPB.core;
+  const pbIds = d => { const D = obj(get(d, 'pbd')), L = arr(get(d, 'beschr.pb')).filter(id => D[id]); return L.length ? L : Object.keys(D); };
+  const pbListe = d => pbIds(d).map(id => obj(get(d, 'pbd'))[id]).filter(Boolean);
+  function pbText(d) {
+    const K = PBK(); if (!K || typeof K.text !== 'function') return '';
+    return pbListe(d).map(b => { try { return K.text(b, { art: 'vermisst', wer: '' }) || ''; } catch (e) { return ''; } }).filter(Boolean).join('\n\n');
+  }
+  function pbKurz(d) {
+    const K = PBK(); if (!K || typeof K.kurz !== 'function') return '';
+    return pbListe(d).map(b => { try { return K.kurz(b, 99) || ''; } catch (e) { return ''; } }).filter(Boolean).join(' · ').replace(/ · /g, ', ');
+  }
+  /** Aussagen hintereinander, gleiche Verben zusammengezogen: „ist A und B, hat C“. */
+  function praedikate(L) {
+    const G = [];
+    for (const t of L) { const i = t.indexOf(' '), v = t.slice(0, i), r = t.slice(i + 1), last = G[G.length - 1]; if (last && last.v === v) last.r.push(r); else G.push({ v, r: [r] }); }
+    // Das Verb steht nur beim ersten Glied seiner Gruppe: „hat A, B und befindet sich C“
+    return joinList(G.flatMap(x => x.r.map((r, i) => (i ? r : `${x.v} ${r}`))));
+  }
 
   /* ======================= Fragenkatalog ======================= */
+  const kindInfo = d => {
+    const a = vmAge(d); if (a == null) return '';
+    return `${ageEst(d) ? 'Geschätztes Alter' : 'Alter am Meldetag'}: ${jahre(a)}${a < 14 ? ' – Kind: Eine Gefahr für Leib oder Leben ist grundsätzlich anzunehmen.' : a < 18 ? ' – minderjährig: Eine Gefahr für Leib oder Leben ist grundsätzlich anzunehmen.' : '.'}`;
+  };
+  const sichtOpts = d => [...(abKurz(d) ? [['ab', `Abgängigkeitsort: ${abKurz(d)}`]] : []), ['anders', abKurz(d) ? 'woanders' : 'Ort eintragen']];
+  const lagenOpts = d => LAGEN.map(([l, ks]) => [l, { 'gef.ind': [...new Set([...ind(d), ...ks])], 'gef.verlassen': 'ja', 'gef.unbekannt': 'ja' }, ks.map(k => IND.find(x => x.k === k).c).join(' · ')]);
+  const detailsDa = d => minor(d) || hatInd(d, 'medis', 'notfall', 'demenz', 'suizidAnk', 'abschied', 'versuch', 'krise', 'gefahrort', 'dritte', 'sorgerecht', 'bedroht', 'fremdkontakt');
+  const suizidDa = d => hatInd(d, 'suizidAnk', 'abschied', 'versuch', 'krise');
+  const OUT = { t: 'out', l: 'So steht es im Bericht', h: 'Live aus dieser Seite – zum Kopieren.' };
   const STEPS = [
-    /* ---------- Phase „Sofort“: alles für die Erstmeldung an die Leitstelle ---------- */
+    /* ---------- Person ---------- */
     {
-      id: 'kern', phase: 'Sofort', title: 'Wer wird vermisst?', lead: 'Zuerst das, was die Leitstelle sofort braucht. Alles andere lässt sich danach in Ruhe ergänzen.', gen: ['2', '3'],
+      id: 'person', phase: 'Person', title: 'Wer wird vermisst?', lead: 'Zuerst die Personalien. Das Geburtsdatum stellst du an den drei Rädern ein: Tag, Monat, Jahr.', gen: ['1'],
       fields: [
-        { k: 'vm', t: 'person', l: 'Vermisste Person', fields: ['geschlecht', 'nachname', 'vorname', 'geb'] },
+        { k: 'vm', t: 'person', l: 'Vermisste Person', fields: ['geschlecht', 'nachname', 'vorname'] },
+        { k: 'vm.geb', t: 'gebrad', l: 'Geburtsdatum', h: d => kindInfo(d) || 'Oben steht „–“ – solange ein Rad dort steht, gilt das Datum als offen.' },
         { k: 'vm.alter', t: 'number', l: 'Alter (geschätzt)', h: 'Wenn das Geburtsdatum nicht sofort vorliegt.', q: [6, 10, 14, 16, 25, 40, 60, 75, 80, 85], step: 1, min: 0, max: 110, unit: 'Jahre', when: d => !has(vm(d).geb) },
-        { t: 'info', when: d => vmAgeGeb(d) != null, text: d => `Alter am Meldetag: ${jahre(vmAgeGeb(d))}.` },
-        { t: 'head', text: 'Gefahr für Leib oder Leben', h: 'begründet die Einstufung als vermisst' },
-        { k: 'gef.anlass', t: 'multi', l: 'Was spricht für eine Gefahr? (Mehrfachauswahl)', req: true, o: ANLASS },
-        { t: 'info', when: minor, text: 'Minderjährig – eine Gefahr für Leib oder Leben ist grundsätzlich anzunehmen, solange nichts anderes bekannt ist. Leitstelle und DGL sofort informieren.' },
-        { t: 'info', when: d => adult(d) && (!anlass(d).length || (anlass(d).length === 1 && anlass(d)[0] === 'keine')), text: 'Volljährige dürfen ihren Aufenthaltsort frei wählen. Als vermisst gilt die Person nur, wenn eine Gefahr für Leib oder Leben anzunehmen ist. Einen festgestellten Aufenthaltsort nur mit ihrer Einwilligung weitergeben.' },
-        { k: 'gef.warum', t: 'area', rows: 2, l: 'Warum ist das Verschwinden ungewöhnlich? (optional)', pre: 'Untypisch, weil', ph: 'sie die Wohnung sonst nie allein verlässt' }
+        { t: 'info', when: d => !has(vm(d).geb) && vmAge(d) != null, text: kindInfo }
       ]
     },
     {
-      id: 'sichtung', phase: 'Sofort', title: 'Wann und wo zuletzt?', lead: 'Ausgangspunkt für Suchradius, Nahbereichsfahndung und Mantrailer.', gen: ['4'],
+      id: 'abgaengig', phase: 'Person', title: 'Von wo abgängig?', lead: 'Anschrift wie in den anderen Abschnitten – Straße antippen, Vorschläge erscheinen. Dann: Ist es der Wohnort, ein Ort mit besonderer Bedeutung oder beides?', gen: ['2'],
+      fields: [
+        { k: 'ab.adr', t: 'adresse', l: 'Anschrift, von der die Person abgängig ist', req: true },
+        { k: 'ab.art', t: 'multi', l: 'Was ist das für ein Ort? (auch beides)', o: ORTSART },
+        { k: 'ab.typ', t: 'choice', l: 'Welcher Ort?', o: ORTSTYP, when: abBes },
+        { k: 'ab.typX', t: 'text', l: 'Welche Art von Ort?', ph: 'z. B. Wohnungslosenhilfe, Tagesstätte', when: d => abBes(d) && get(d, 'ab.typ') === 'anders' },
+        { k: 'ab.name', t: 'text', l: 'Bezeichnung (optional)', ph: 'z. B. Seniorenzentrum St. Anna, Wohngruppe Lindenhof', when: abBes },
+        { k: 'vm.wohn', t: 'adresse', l: 'Wohnanschrift (falls abweichend, optional)', when: d => abArt(d).length > 0 && !abWohn(d) }
+      ]
+    },
+    /* ---------- Gefahr ---------- */
+    {
+      id: 'sorge', phase: 'Gefahr', title: 'Anlass zur Sorge', lead: 'Vermisst ist, wer den gewohnten oder zugewiesenen Lebensbereich verlassen hat, dessen Aufenthalt unbekannt ist und bei dem eine Gefahr für Leib oder Leben anzunehmen ist.', gen: ['3'],
+      fields: [
+        { k: 'gef.verlassen', t: 'yn', l: 'Gewohnten oder zugewiesenen Lebensbereich verlassen?', o: JN, req: true },
+        { k: 'gef.unbekannt', t: 'yn', l: 'Aufenthaltsort unbekannt?', o: JN, req: true },
+        { t: 'info', when: minor, text: d => `Minderjährig (${jahre(vmAge(d))}): Eine Gefahr für Leib oder Leben ist grundsätzlich anzunehmen – allein wegen des Alters. Weitere Anhaltspunkte auf der nächsten Seite kommen hinzu.` },
+        { t: 'info', when: d => adult(d) && get(d, 'gef.unbekannt') === 'nein', text: 'Aufenthaltsort bekannt: Dann ist die Person nicht vermisst. Volljährige dürfen ihren Aufenthaltsort frei wählen – einen festgestellten Aufenthaltsort nur mit ihrer Einwilligung weitergeben.' },
+        { t: 'preset', l: 'Typische Lagen – ein Tipp kreuzt die passenden Anhaltspunkte an', o: lagenOpts }
+      ]
+    },
+    {
+      id: 'gefahr', phase: 'Gefahr', title: 'Was spricht für eine Gefahr?', lead: 'Alles antippen, was zutrifft – frei kombinierbar. Daraus entsteht die Begründung darunter.', gen: ['3'],
+      fields: [
+        { t: 'info', when: minor, text: d => `${vmAge(d) < 14 ? 'Kind' : 'Minderjährig'} (${jahre(vmAge(d))}): Die Gefahr ist schon wegen des Alters anzunehmen – weitere Anhaltspunkte ergänzen die Begründung.` },
+        ...GRUPPEN.map(([gk, gl]) => ({ k: 'gef.ind', qid: gk, t: 'multi', l: gl, o: IND.filter(x => x.g === gk).map(x => [x.k, x.c]) })),
+        { k: 'gef.text', t: 'area', rows: 2, l: 'Weitere Gründe (optional)', ph: 'z. B. wollte nur kurz zum Bäcker und ist seit drei Stunden nicht zurück' }
+      ]
+    },
+    {
+      id: 'details', phase: 'Gefahr', title: 'Einzelheiten zur Gefahr', lead: 'Nur das, was zu den angetippten Anhaltspunkten gehört.', gen: ['3'], when: detailsDa,
+      fields: [
+        { t: 'head', text: 'Erkrankung & Medikamente', when: d => hatInd(d, 'medis', 'notfall', 'demenz') },
+        { k: 'ges.krankWelche', t: 'text', l: 'Erkrankung', pre: 'Bekannt:', ph: 'Demenz, Diabetes', sugg: opts(['Demenz', 'Diabetes', 'Epilepsie', 'Depression', 'Herzerkrankung', 'Psychose']), join: ', ', when: d => hatInd(d, 'medis', 'notfall', 'demenz') },
+        { k: 'ges.medWelche', t: 'text', l: 'Welche Medikamente?', pre: 'Medikamente:', ph: 'Insulin', sugg: opts(['Insulin', 'Blutverdünner', 'Antiepileptika', 'Psychopharmaka', 'Herzmedikamente']), join: ', ', when: d => hatInd(d, 'medis', 'notfall') },
+        { k: 'ges.medLetzt', t: 'text', l: 'Letzte Einnahme', pre: 'Zuletzt eingenommen:', ph: 'heute ca. 8 Uhr', sugg: [['heute früh', 'heute früh'], ['gestern Abend', 'gestern Abend'], ['heute noch nicht', 'heute noch nicht']], when: d => hatInd(d, 'medis', 'notfall') },
+        { k: 'ges.medMit', t: 'yn', l: 'Medikamente dabei?', o: JNU, when: d => hatInd(d, 'medis', 'notfall') },
+        { t: 'head', text: 'Suizidalität', when: suizidDa },
+        { k: 'suizid.wann', t: 'text', l: 'Wann zuletzt geäußert?', ph: 'z. B. heute Morgen per WhatsApp', w: 'half', when: suizidDa },
+        { k: 'suizid.art', t: 'text', l: 'Was wurde geäußert?', pre: 'Geäußert:', ph: 'will nicht mehr leben', when: suizidDa },
+        { k: 'suizid.ort', t: 'text', l: 'Ort oder Mittel angekündigt?', ph: 'z. B. Brücke über die Ems, Tabletten', when: suizidDa },
+        { k: 'gef.waffen', t: 'yn', l: 'Zugang zu Waffen?', o: JNU, when: suizidDa },
+        { t: 'head', text: 'Gefahrenstellen', when: d => hatInd(d, 'gefahrort') },
+        { k: 'gef.ortWo', t: 'text', l: 'Wo genau?', ph: 'z. B. Ems-Ufer hinter dem Park, Bahnübergang Lindenstraße', when: d => hatInd(d, 'gefahrort') },
+        { t: 'head', text: 'Dritte', when: d => hatInd(d, 'dritte', 'sorgerecht', 'bedroht', 'fremdkontakt') },
+        { k: 'gef.dritte', t: 'text', l: 'Wer könnte beteiligt sein?', ph: 'z. B. Kindsvater, Chatkontakt „Max“', when: d => hatInd(d, 'dritte', 'sorgerecht', 'bedroht', 'fremdkontakt') },
+        { t: 'head', text: 'Sorgerecht', when: minor },
+        { k: 'mj.sorge', t: 'choice', l: 'Sorgeberechtigt', o: SORGE, when: minor }
+      ]
+    },
+    /* ---------- Sichtung ---------- */
+    {
+      id: 'zuletzt', phase: 'Sichtung', title: 'Wann und wo zuletzt gesehen?', lead: 'Ausgangspunkt für Suchradius, Nahbereichsfahndung und Mantrailer.', gen: ['4'],
       fields: [
         { t: 'preset', l: 'Zuletzt gesehen …', o: relPresets },
         { k: 'sicht.datum', t: 'date', l: 'Datum', w: 'half', q: 'heute', req: true },
         { k: 'sicht.zeit', t: 'time', l: 'Uhrzeit (ca.)', w: 'half', req: true },
-        { k: 'sicht.ort', t: 'text', l: 'Wo zuletzt gesehen?', req: true, pre: 'Zuletzt gesehen', ph: 'an der Wohnanschrift', sugg: [['Wohnanschrift', 'an der Wohnanschrift'], ['Einrichtung', 'in der Einrichtung'], ['Schule', 'in der Schule'], ['Arbeitsstelle', 'an der Arbeitsstelle']] },
-        { k: 'sicht.durch', t: 'text', l: 'Von wem?', w: 'half', ph: 'z. B. Ehemann, Pflegekraft' },
-        { k: 'sicht.art', t: 'choice', l: 'Wie?', o: [['gesehen', 'persönlich gesehen'], ['telefon', 'Telefonat'], ['nachricht', 'Nachricht / online'], ['kamera', 'Kamera']] },
-        { t: 'head', text: 'Wohin und wie?' },
+        { k: 'sicht.wo', t: 'choice', l: 'Wo zuletzt gesehen?', o: sichtOpts, req: true },
+        { k: 'sicht.ort', t: 'text', l: d => (get(d, 'sicht.wo') === 'ab' ? 'Wo genau? (optional)' : 'Wo?'), ph: d => (get(d, 'sicht.wo') === 'ab' ? 'z. B. im Garten, im Aufenthaltsraum' : 'z. B. Bushaltestelle Marktplatz'), sugg: d => (get(d, 'sicht.wo') === 'ab' ? opts(['im Zimmer', 'in der Wohnung', 'im Aufenthaltsraum', 'im Garten', 'vor dem Haus', 'am Eingang']) : []), when: d => has(get(d, 'sicht.wo')) },
+        { k: 'sicht.art', t: 'choice', l: 'Wie gesehen?', o: SICHTART },
+        { k: 'sicht.durch', t: 'text', l: 'Von wem? (falls bekannt)', ph: 'z. B. Pflegekraft Frau Meier' }
+      ]
+    },
+    {
+      id: 'weg', phase: 'Sichtung', title: 'Wie entfernt?', lead: 'Richtung, Fortbewegung und womit – zu Fuß auch, wie gut.', gen: ['5'],
+      fields: [
         { k: 'sicht.richtung', t: 'text', l: 'Entfernte sich in Richtung', ph: 'z. B. Innenstadt / Bahnhof' },
         { k: 'sicht.fort', t: 'choice', l: 'Fortbewegung', o: FORT },
-        { k: 'sicht.fortDetail', t: 'text', l: d => (fort(d) === 'mit dem Fahrrad' ? 'Fahrrad (Art, Farbe)' : 'Linie / Haltestelle / Bahnhof'), when: d => ['mit dem Fahrrad', 'mit öffentlichen Verkehrsmitteln'].includes(fort(d)) },
+        { k: 'sicht.geh', t: 'choice', l: 'Wie gut zu Fuß?', o: GEH, when: d => fort(d) === 'zu Fuß' },
+        { k: 'sicht.fortDetail', t: 'text', l: d => ({ 'mit dem Fahrrad': 'Fahrrad (Art, Farbe)', 'mit einem E-Scooter': 'E-Scooter (Anbieter, Farbe)', 'mit einem Taxi oder Fahrdienst': 'Taxi / Fahrdienst (Unternehmen)' }[fort(d)] || 'Linie / Haltestelle / Bahnhof'), when: d => ['mit dem Fahrrad', 'mit einem E-Scooter', 'mit öffentlichen Verkehrsmitteln', 'mit einem Taxi oder Fahrdienst'].includes(fort(d)) },
         { k: 'pkw.beschr', t: 'text', l: 'Pkw (Marke, Modell, Farbe)', ph: 'z. B. VW Golf, schwarz', w: 'half', when: d => fort(d) === 'mit dem Pkw' },
-        { k: 'pkw.kz', t: 'text', l: 'Kennzeichen', ph: 'z. B. ST-AB 123', w: 'half', when: d => fort(d) === 'mit dem Pkw' },
-        { k: 'sicht.begleitung', t: 'choice', l: 'Allein unterwegs?', o: [['allein', 'allein'], ['begleitet', 'in Begleitung'], ['unbekannt', 'unbekannt']] },
-        { k: 'sicht.begleitText', t: 'text', l: 'Mit wem?', when: d => get(d, 'sicht.begleitung') === 'begleitet' },
-        { t: 'head', text: 'Handy & Lichtbild', h: 'für Ortung und Fahndung' },
+        { k: 'pkw.kz', t: 'text', l: 'Kennzeichen', ph: 'z. B. GT-AB 123', w: 'half', when: d => fort(d) === 'mit dem Pkw' },
+        { k: 'sicht.begleitung', t: 'choice', l: 'Allein unterwegs?', o: BEGL },
+        { k: 'sicht.begleitText', t: 'text', l: 'Mit wem?', when: d => get(d, 'sicht.begleitung') === 'begleitet' }
+      ]
+    },
+    {
+      id: 'handy', phase: 'Sichtung', title: 'Handy, Ortung, Lichtbild', lead: 'Für Ortung und Fahndung.', gen: ['6'],
+      fields: [
         { k: 'umf.handy', t: 'yn', l: 'Handy dabei?', o: JNU },
-        { k: 'umf.handyNr', t: 'text', l: 'Rufnummer (steht nur in den Personalien)', ph: 'z. B. 0151 …', inputmode: 'tel', w: 'half', when: d => get(d, 'umf.handy') === 'ja' },
+        { k: 'umf.handyNr', t: 'text', l: 'Telefonnummer (steht nur in den Personalien)', ph: 'z. B. 0151 …', inputmode: 'tel', when: d => get(d, 'umf.handy') === 'ja' },
         { k: 'umf.anruf', t: 'choice', l: 'Anruf / Nachricht', o: ANRUF, when: d => get(d, 'umf.handy') === 'ja' },
-        { k: 'umf.ortung', t: 'multi', l: 'Ortung möglich über', o: ORTUNG },
-        { k: 'umf.fotos', t: 'yn', l: 'Aktuelles Lichtbild vorhanden?', o: JNU }
+        { k: 'umf.ortung', t: 'yn', l: 'Ortung möglich?', o: JNU },
+        { k: 'umf.ortungWie', t: 'text', l: 'Womit und durch wen?', ph: 'z. B. „Wo ist?“-App, Tochter', sugg: opts(ORTUNG_WIE), join: ', ', when: d => get(d, 'umf.ortung') === 'ja' },
+        { k: 'umf.fotos', t: 'yn', l: 'Aktuelles Lichtbild vorhanden?', o: JNU },
+        { k: 'umf.fotosTw', t: 'yn', l: 'In Teamwire geteilt?', o: JN, when: d => get(d, 'umf.fotos') === 'ja' }
       ]
     },
+    /* ---------- Beschreibung ---------- */
     {
-      id: 'aussehen', phase: 'Sofort', title: 'Beschreibung', lead: 'Daraus entsteht die Personenbeschreibung für die Fahndung.', gen: ['5'],
+      id: 'pb', phase: 'Beschreibung', title: 'Personenbeschreibung', lead: 'Wie im Abschnitt Personenbeschreibung – beschrieben wird hier immer die vermisste Person.', gen: ['7'],
       fields: [
-        { t: 'head', text: 'Körper' },
-        { k: 'aus.statur', t: 'choice', l: 'Statur', o: opts(STATUR) },
-        { k: 'aus.groesse', t: 'number', l: 'Größe', unit: 'cm', step: 5, min: 40, max: 230, q: d => { const a = vmAge(d); return a == null ? [160, 170, 180, 190] : a < 6 ? [90, 100, 110] : a < 12 ? [120, 130, 140, 150] : a < 16 ? [150, 160, 170, 180] : [160, 170, 180, 190]; } },
-        { t: 'head', text: 'Haare' },
-        { k: 'aus.haarfarbe', t: 'choice', l: 'Haarfarbe', o: opts(HAARFARBE) },
-        { k: 'aus.haarlaenge', t: 'choice', l: 'Haarlänge', o: opts(HAARLAENGE), when: d => has(get(d, 'aus.haarfarbe')) && get(d, 'aus.haarfarbe') !== GLATZE },
-        { t: 'head', text: 'Bekleidung', h: 'von oben nach unten' },
-        { k: 'aus.bekleidung', t: 'area', rows: 2, l: 'Bekleidung', pre: 'Von oben nach unten:', ph: 'graue Mütze, rote Regenjacke, Jeans, weiße Turnschuhe', sugg: KLEIDUNG.map(x => [x, x]), join: ', ' },
-        { k: 'aus.witterung', t: 'yn', l: 'Witterungsgerecht gekleidet?', o: JNU },
-        { t: 'head', text: 'Besonderheiten' },
-        { k: 'aus.merkmale', t: 'multi', l: 'Merkmale', o: MERKMALE },
+        { t: 'aktion', qid: 'pb', l: 'Personenbeschreibung der vermissten Person', h: 'Öffnet die Personenbeschreibung (oben blau). „Zurück zur Vermisstensache“ bringt dich danach genau hierher.', o: d => [['pb', pbIds(d).length ? 'Personenbeschreibung ansehen und ergänzen' : 'Personenbeschreibung aufnehmen', pbIds(d).length ? (clip(pbKurz(d), 90) || 'erfasst') : 'Geschlecht, Alter, Größe, Haare, Bekleidung, Merkmale', { an: 'beschr.pb', da: pbIds(d).length > 0, vor: true, von: hgName(d) }]] },
+        { k: 'aus.witterung', t: 'yn', l: 'Kleidung witterungsgerecht?', o: JNU },
         { k: 'aus.hilfsmittel', t: 'multi', l: 'Hilfsmittel / dabei', o: HILFE },
-        { k: 'aus.auffaellig', t: 'text', l: 'Details (wo, wie)', ph: 'z. B. Tattoo Rose am linken Unterarm, Brille mit Goldrand' }
+        { k: 'aus.hilfsText', t: 'text', l: 'Weitere Hilfsmittel (optional)', ph: 'z. B. Hörgerät links, Blindenstock' },
+        { k: 'umf.social', t: 'text', l: 'Social-Media-Kanäle (optional)', ph: 'z. B. Instagram @lea.m', sugg: opts(SOCIAL).map(([a]) => [a, a + ' ']), join: ', ' }
       ]
     },
     {
-      id: 'antreffen', phase: 'Sofort', title: 'Bei Antreffen', lead: 'Was muss die Streife wissen, die die Person findet? Danach steht der Fahndungstext zum Durchgeben bereit.', gen: ['6'],
+      id: 'antreffen', phase: 'Beschreibung', title: 'Wichtig für antreffende Kräfte', lead: 'Was muss die Streife wissen, die die Person findet? Darunter steht der Fahndungstext zum Durchgeben.', gen: ['8'],
       fields: [
+        { k: 'ges.hinweis', t: 'area', rows: 2, l: 'Wichtig für antreffende Kräfte', ph: 'z. B. Unterzuckerung möglich – wirkt dann betrunken', sugg: [['Unterzuckerung', 'Unterzuckerung möglich – wirkt dann betrunken'], ['Krampfanfälle', 'Krampfanfälle möglich'], ['Medikament fällig', 'braucht dringend Medikamente'], ['flüchtet', 'flüchtet bei Ansprache'], ['schwerhörig', 'schwerhörig – laut und deutlich ansprechen']], join: '; ' },
         { k: 'ansp.rufname', t: 'text', l: 'Reagiert auf (Ruf-/Spitzname, Geburtsname)', ph: 'z. B. „Lotti“', w: 'half' },
         { k: 'ansp.sprache', t: 'text', l: 'Sprache', pre: 'Spricht', ph: 'nur Polnisch', sugg: opts(['Deutsch', 'Englisch', 'Polnisch', 'Russisch', 'Ukrainisch', 'Türkisch', 'Arabisch', 'Rumänisch']), join: ', ' },
         { k: 'ansp.verhalten', t: 'multi', l: 'Verhalten', o: VERHALTEN },
-        { k: 'ges.hinweis', t: 'text', l: 'Wichtig für die antreffende Streife', pre: 'Hinweis:', ph: 'Unterzuckerung möglich – wirkt dann betrunken', sugg: [['Unterzuckerung', 'Unterzuckerung möglich – wirkt dann betrunken'], ['Krampfanfälle', 'Krampfanfälle möglich'], ['Medikament fällig', 'braucht dringend Medikamente']] },
-        { k: 'gef.waffen', t: 'yn', l: 'Zugang zu Waffen?', o: JNU },
         { k: 'ansp.vorgehen', t: 'multi', l: 'Vorgehen bei Antreffen', o: d => (adult(d) ? VORGEHEN : VORGEHEN.filter(x => x[0] !== 'feststellen')) },
         { t: 'out', fn: 'fahndung', l: 'Fahndungstext für die Leitstelle', h: 'Live aus deinen Antworten – kopieren und durchgeben. Fehlende Angaben stehen in [eckigen Klammern].' }
       ]
     },
-
-    /* ---------- Phase „Lage“: vertiefen, sobald die Fahndung läuft ---------- */
+    /* ---------- Hinweisgeber ---------- */
     {
-      id: 'gefaehrdung', phase: 'Lage', title: 'Gesundheit & Gefährdung', lead: 'Diagnosen bleiben in Übersicht und Kurzsachverhalt – gefunkt wird nur, was die Streife wissen muss.', gen: ['8'],
+      id: 'hinweis', phase: 'Hinweisgeber', title: 'Wer hat die meisten Angaben gemacht?', lead: 'Name, wo sich die Person aufhält, Telefon und ihre Rolle. Die Rollen passen sich an Alter und Abgängigkeitsort an.', gen: ['9'],
       fields: [
-        { t: 'head', text: 'Erkrankungen' },
-        { k: 'ges.krank', t: 'yn', l: 'Krankheiten bekannt?', o: JNU },
-        { k: 'ges.krankWelche', t: 'text', l: 'Welche?', pre: 'Bekannt:', ph: 'Demenz, Diabetes', sugg: opts(['Demenz', 'Diabetes', 'Epilepsie', 'Depression', 'Herzerkrankung', 'Psychose']), join: ', ', when: d => get(d, 'ges.krank') === 'ja' },
-        { t: 'head', text: 'Medikamente' },
-        { k: 'ges.med', t: 'yn', l: 'Auf Medikamente angewiesen?', o: JNU },
-        { k: 'ges.medLeben', t: 'yn', l: 'Lebenswichtig?', o: JNU, when: d => get(d, 'ges.med') === 'ja' },
-        { k: 'ges.medWelche', t: 'text', l: 'Welche?', pre: 'Medikamente:', ph: 'Insulin', sugg: opts(['Insulin', 'Blutverdünner', 'Antiepileptika', 'Psychopharmaka', 'Herzmedikamente']), join: ', ', when: d => get(d, 'ges.med') === 'ja' },
-        { k: 'ges.medLetzt', t: 'text', l: 'Letzte Einnahme', pre: 'Zuletzt eingenommen:', ph: 'heute ca. 8 Uhr', sugg: [['heute früh', 'heute früh'], ['gestern Abend', 'gestern Abend'], ['nicht eingenommen', 'heute noch nicht']], when: d => get(d, 'ges.med') === 'ja' },
-        { k: 'ges.medMit', t: 'yn', l: 'Medikamente dabei?', o: JNU, when: d => get(d, 'ges.med') === 'ja' },
-        { t: 'head', text: 'Suizidalität' },
-        { k: 'suizid.ja', t: 'yn', l: 'Suizidale Äußerungen oder Ankündigungen?', o: JNU },
-        { k: 'suizid.aktuell', t: 'yn', l: 'In den letzten Tagen?', o: JN, w: 'half', when: d => get(d, 'suizid.ja') === 'ja' },
-        { k: 'suizid.wann', t: 'text', l: 'Wann zuletzt?', ph: 'z. B. heute Morgen per WhatsApp', w: 'half', when: d => get(d, 'suizid.ja') === 'ja' },
-        { k: 'suizid.art', t: 'text', l: 'Was wurde geäußert?', pre: 'Geäußert:', ph: 'will nicht mehr leben', when: d => get(d, 'suizid.ja') === 'ja' },
-        { k: 'suizid.ort', t: 'text', l: 'Ort oder Mittel angekündigt?', ph: 'z. B. Brücke über die Aa, Tabletten', when: d => get(d, 'suizid.ja') === 'ja' },
-        { k: 'suizid.versuch', t: 'yn', l: 'Frühere Suizidversuche?', o: JNU, when: d => get(d, 'suizid.ja') === 'ja' },
-        { k: 'suizid.abschied', t: 'yn', l: 'Abschiedsnachricht?', o: JNU, when: d => get(d, 'suizid.ja') === 'ja' },
-        { k: 'suizid.behandlung', t: 'yn', l: 'In Behandlung?', o: JNU, when: d => get(d, 'suizid.ja') === 'ja' },
-        { t: 'info', when: d => get(d, 'suizid.ja') === 'ja' && get(d, 'suizid.aktuell') === 'ja', text: 'Aktuelle Äußerungen deuten auf eine akute Eigengefährdung hin – Leitstelle unverzüglich informieren, Eigensicherung beachten.' },
-        { t: 'head', text: 'Betreuung & Unterbringung', when: d => !minor(d) },
-        { k: 'vm.betreuung', t: 'yn', l: 'Rechtliche Betreuung (Aufenthaltsbestimmung)?', o: JNU, when: d => !minor(d) },
-        { k: 'vm.unterbringung', t: 'yn', l: 'Aus Klinik oder Unterbringung entwichen?', o: JNU, when: d => !minor(d) },
-        { k: 'vm.einrichtung', t: 'text', l: 'Einrichtung / Betreuer (Erreichbarkeit nur in den Personalien)', when: d => !minor(d) && (get(d, 'vm.betreuung') === 'ja' || get(d, 'vm.unterbringung') === 'ja') }
+        { k: 'hg', t: 'person', l: 'Hinweisgeber/in', fields: ['geschlecht', 'nachname', 'vorname', 'tel'] },
+        { k: 'hg.rolle', t: 'text', l: 'Rolle / Verhältnis zur vermissten Person', ph: 'z. B. Tochter', sugg: rollen },
+        { t: 'preset', l: 'Wo hält sich die Person auf?', o: d => (adrDa(get(d, 'ab.adr')) ? [['Gleiche Anschrift wie der Abgängigkeitsort', { 'hg.adr': JSON.parse(JSON.stringify(get(d, 'ab.adr'))) }, abAdr(d)]] : []) },
+        { k: 'hg.adr', t: 'adresse', l: 'Aufenthaltsort / Anschrift' }
       ]
     },
+    /* ---------- Suche ---------- */
     {
-      id: 'sorge', phase: 'Lage', title: 'Sorge & Verantwortung', lead: 'Wem wird das Kind bzw. die/der Jugendliche bei Antreffen übergeben?', gen: ['10'], when: minor,
+      id: 'absuche', phase: 'Suche', title: 'Geruchsträger & Absuche', lead: 'Kinder werden oft im eigenen Haus gefunden, Demenzkranke in Garage oder Keller.', gen: ['10'],
       fields: [
-        { k: 'mj.sorge', t: 'choice', l: 'Sorgeberechtigt', o: SORGE },
-        { k: 'mj.einrichtung', t: 'text', l: 'Einrichtung / Wohngruppe (Erreichbarkeit nur in den Personalien)' },
-        { k: 'mj.konflikt', t: 'yn', l: 'Aufenthalt beim anderen Elternteil möglich (Sorgerechtsstreit)?', o: JNU },
-        { k: 'mj.entz', t: 'yn', l: 'Hinweise auf Mitnahme durch Dritte?', o: JNU },
-        { k: 'umf.social', t: 'text', l: 'Social Media, Freund/in, Schule', ph: 'z. B. Instagram @…, Freundin Lea, 8b Gymnasium' }
-      ]
-    },
-    {
-      id: 'suche', phase: 'Lage', title: 'Absuche & Erstmaßnahmen', lead: 'Was ist schon gelaufen? Kinder werden oft im eigenen Haus gefunden, Demenzkranke in Garage oder Keller.', gen: ['12'],
-      fields: [
-        { k: 'umf.vergleich', t: 'yn', l: 'Geruchsträger für den Mantrailer vorhanden?', o: JNU },
+        { k: 'umf.vergleich', t: 'yn', l: 'Geruchsträger vorhanden? (für den Mantrailer)', o: JNU },
         { t: 'info', when: d => get(d, 'umf.vergleich') === 'ja', text: 'Geruchsträger unberührt lassen und nur verpackt übergeben; den Startpunkt nicht betreten lassen.' },
         { k: 'mn.abgesucht', t: 'multi', l: 'Abgesucht', o: ABGESUCHT },
-        { k: 'mn.liste', t: 'multi', l: 'Veranlasst', o: d => (minor(d) ? MASSN : MASSN.filter(x => x[0] !== 'jugendamt')) },
-        { k: 'mn.lstZeit', t: 'time', l: 'Leitstelle informiert um', w: 'half', q: 'jetzt', when: d => arr(get(d, 'mn.liste')).includes('lst') },
-        { k: 'mn.uebergabe', t: 'text', l: 'Übergabe an die Sachbearbeitung', pre: 'Übergeben an', ph: 'KK 11, KHK Muster, 21:40 Uhr' },
-        { k: 'melder.rueck', t: 'yn', l: 'Rückmeldung bei Rückkehr vereinbart?', o: JN }
+        { k: 'mn.absText', t: 'text', l: 'Weiteres abgesucht (optional)', ph: 'z. B. Dachboden, Nachbargarten' },
+        { k: 'hg.rueck', t: 'yn', l: 'Rückmeldung bei Rückkehr vereinbart?', o: JN }
       ]
     },
     {
-      id: 'umfeld', phase: 'Lage', title: 'Ziele, Kontakte, Hintergrund', lead: 'Wo könnte die Person sein – und was hat sie dabei?', gen: ['7', '10'],
+      id: 'anlauf', phase: 'Suche', title: 'Mögliche Anlaufadressen', lead: 'Freunde, Verwandte, frühere Wohnorte, Lieblingsorte – mit Anschrift wie in den anderen Abschnitten.', gen: ['11'],
       fields: [
-        { t: 'head', text: 'Mögliche Ziele' },
-        { k: 'umf.orte', t: 'list', l: 'Mögliche Ziele & Aufenthaltsorte', h: 'auch frühere Wohnorte, Arbeitsstelle, Elternhaus, Lieblingsorte', item: 'Ort', add: 'Ort hinzufügen', max: 10, sub: [{ k: 't', t: 'text', l: 'Ort (Stichpunkt)', ph: 'z. B. Grab des Ehemanns, Friedhof Borghorst' }] },
-        { k: 'gef.orte', t: 'multi', l: 'Gefahrenorte in der Nähe', o: GEFORTE },
-        { k: 'gef.ortWo', t: 'text', l: 'Wo genau?', ph: 'z. B. Aa-Ufer hinter dem Park', when: d => arr(get(d, 'gef.orte')).length > 0 },
-        { t: 'head', text: 'Kontakte' },
-        { k: 'kontakt.letzt', t: 'text', l: 'Letzter Kontakt', pre: 'Letzter Kontakt:', ph: 'heute 14:10 per WhatsApp an die Tochter' },
-        { k: 'umf.freunde', t: 'list', l: 'Anlaufadressen (Freunde, Verwandte)', item: 'Anlaufadresse', add: 'Anlaufadresse hinzufügen', max: 10, sub: [{ k: 't', t: 'text', l: 'Name / Anschrift', ph: 'Name, Straße Nr., Ort (keine Telefonnummern)' }] },
-        { t: 'head', text: 'Mitgeführt & zurückgelassen' },
-        { k: 'mit.gegenst', t: 'multi', l: 'Dabei', o: MIT },
-        { k: 'mit.zurueck', t: 'multi', l: 'Auffällig zurückgelassen', o: ZURUECK },
-        { t: 'head', text: 'Hintergrund', h: 'Vertiefung durch die Kripo' },
-        { k: 'umf.hintergrund', t: 'multi', l: 'Anlass / Belastungen', o: HINTERGRUND },
-        { k: 'umf.hintergrundText', t: 'text', l: 'Kurz zum Hintergrund (optional)', ph: 'z. B. Streit mit dem Partner am Vormittag' }
-      ]
-    },
-    {
-      id: 'fahrzeuge', phase: 'Lage', title: 'Fahrzeuge', lead: 'Kann die Person mit einem Fahrzeug unterwegs sein?', gen: ['7'],
-      fields: [
-        { t: 'head', text: 'Pkw' },
-        { k: 'pkw.zugriff', t: 'yn', l: 'Zugriff auf einen Pkw?', o: JNU, when: d => fort(d) !== 'mit dem Pkw' },
-        { k: 'pkw.beschr', t: 'text', l: 'Pkw (Marke, Modell, Farbe)', ph: 'z. B. VW Golf, schwarz', w: 'half', when: d => fort(d) !== 'mit dem Pkw' && get(d, 'pkw.zugriff') === 'ja' },
-        { k: 'pkw.kz', t: 'text', l: 'Kennzeichen', ph: 'z. B. ST-AB 123', w: 'half', when: d => fort(d) !== 'mit dem Pkw' && get(d, 'pkw.zugriff') === 'ja' },
-        { k: 'pkw.vorOrt', t: 'choice', l: 'Wo ist das Fahrzeug?', o: [['ja', 'steht am üblichen Abstellort'], ['nein', 'fehlt'], ['unbekannt', 'unbekannt']], when: d => fort(d) === 'mit dem Pkw' || get(d, 'pkw.zugriff') === 'ja' },
-        { t: 'head', text: 'Andere Fahrzeuge', h: 'Motorrad, Fahrrad, Firmenwagen …' },
-        { k: 'fz.zugriff', t: 'yn', l: 'Zugriff auf andere Fahrzeuge?', o: JNU },
-        { k: 'fz.beschr', t: 'text', l: 'Beschreibung', ph: 'z. B. E-Bike, rot', w: 'half', when: d => get(d, 'fz.zugriff') === 'ja' },
-        { k: 'fz.kz', t: 'text', l: 'Kennzeichen', ph: 'falls vorhanden', w: 'half', when: d => get(d, 'fz.zugriff') === 'ja' },
-        { k: 'fz.vorOrt', t: 'choice', l: 'Wo ist das Fahrzeug?', o: [['ja', 'steht am üblichen Abstellort'], ['nein', 'fehlt'], ['unbekannt', 'unbekannt']], when: d => get(d, 'fz.zugriff') === 'ja' }
-      ]
-    },
-    {
-      id: 'lichtbild', phase: 'Lage', title: 'Lichtbild & Vorgeschichte', lead: 'Lichtbild für die Fahndung, frühere Fälle für die Suche.', gen: ['11'],
-      fields: [
-        { k: 'umf.fotosTw', t: 'yn', l: 'Lichtbild in Teamwire eingestellt?', o: JN, when: d => get(d, 'umf.fotos') === 'ja' },
-        { k: 'umf.fotoAktuell', t: 'choice', l: 'Wie aktuell?', o: [['jung', 'jünger als 1 Jahr'], ['alt', 'älter, Aussehen verändert']], when: d => get(d, 'umf.fotos') === 'ja' },
-        { t: 'info', when: d => get(d, 'umf.fotos') !== 'ja', text: 'Kein Lichtbild erfasst – im Schritt „Wann und wo zuletzt?“ angeben oder beschaffen.' },
+        { k: 'anlauf', t: 'list', l: 'Anlaufadressen', item: 'Anlaufadresse', add: 'Anlaufadresse hinzufügen', max: 8, empty: 'Noch keine Anlaufadresse erfasst.', sub: [{ k: 'bez', t: 'text', l: 'Bezeichnung des Ortes', ph: 'z. B. Tochter Anna, früherer Wohnort, Grab des Ehemanns' }, { k: 'adr', t: 'adresse', l: 'Anschrift' }] },
         { k: 'umf.bereits', t: 'yn', l: 'Schon einmal vermisst?', o: JNU },
-        { k: 'umf.bereitsWo', t: 'text', l: 'Wo damals angetroffen?', ph: 'z. B. bei Freunden in …', when: d => get(d, 'umf.bereits') === 'ja' },
-        { k: 'umf.bereitsWann', t: 'text', l: 'Wann zuletzt, wie lange?', ph: 'z. B. März 2025, 2 Tage', when: d => get(d, 'umf.bereits') === 'ja' },
+        { k: 'umf.bereitsWo', t: 'text', l: 'Wo damals angetroffen?', ph: 'z. B. bei Freunden in Gütersloh', when: d => get(d, 'umf.bereits') === 'ja' },
         { t: 'info', when: d => get(d, 'umf.bereits') === 'ja', text: 'Frühere Fälle senken die Gefahr nicht – jede Abgängigkeit neu bewerten.' }
       ]
     },
-
-    /* ---------- Phase „Aufnahme“: Anzeigenerstatter und Formales ---------- */
     {
-      id: 'meldung', phase: 'Aufnahme', title: 'Anzeigenerstatter & Aufnahme', lead: 'Wer meldet, wann – und wer hat aufgenommen?', gen: ['1'],
+      id: 'dabei', phase: 'Suche', title: 'Mitgeführt & zurückgelassen', lead: 'Was hat die Person dabei – und was liegt auffällig noch da?', gen: ['12'],
       fields: [
-        { t: 'head', text: 'Meldung' },
+        { k: 'mit.gegenst', t: 'multi', l: 'Mitgeführt', o: MIT },
+        { k: 'mit.text', t: 'text', l: 'Weiteres mitgeführt (optional)', ph: 'z. B. Hund „Bello“, roter Koffer' },
+        { k: 'mit.zurueck', t: 'multi', l: 'Auffällig zurückgelassen', o: ZURUECK },
+        { k: 'mit.zText', t: 'text', l: 'Weiteres zurückgelassen (optional)', ph: 'z. B. Ehering, Hausschlüssel' }
+      ]
+    },
+    /* ---------- Aufnahme ---------- */
+    {
+      id: 'aufnahme', phase: 'Aufnahme', title: 'Meldung & Aufnahme', lead: 'Wann gemeldet, auf welchem Weg – und wer hat aufgenommen?', gen: ['13'],
+      fields: [
         { k: 'einsatz.datum', t: 'date', l: 'Meldung am', w: 'half', q: 'heute' },
         { k: 'einsatz.zeit', t: 'time', l: 'um', w: 'half', q: 'jetzt' },
         { k: 'einsatz.meldeweg', t: 'choice', l: 'Meldeweg', o: MELDEWEG },
-        { k: 'melder', t: 'person', l: 'Anzeigenerstatter/in', fields: ['geschlecht', 'nachname', 'vorname', 'geb', 'tel', 'anschrift'] },
-        { k: 'melder.rolle', t: 'text', l: 'Verhältnis zur vermissten Person', pre: 'Verhältnis:', ph: 'Tochter', sugg: [['Mutter', 'Mutter'], ['Vater', 'Vater'], ['Ehepartner/in', 'Ehepartner/in'], ['Lebensgefährte/in', 'Lebensgefährte/in'], ['Kind', 'Kind'], ['Betreuer/in', 'Betreuer/in'], ['Einrichtung', 'Einrichtung'], ['Freund/in', 'Freund/in']] },
-        { k: 'vm.anschrift', t: 'text', l: 'Wohnanschrift der vermissten Person', ph: 'Straße Nr., PLZ Ort' },
-        { t: 'head', text: 'Aufnahme', h: 'Rufname und Kräfte' },
         { k: 'einsatz.rufname', t: 'text', l: 'Rufname / Einsatzmittel', ph: 'z. B. Stf 21/03', w: 'half', recent: true },
         { k: 'einsatz.kraefte', t: 'crew', l: 'Aufnehmende Beamtinnen und Beamte', grade: GRADE, max: 6 }
       ]
     }
   ];
+  // Unter jeder Seite: ihr Text zum Kopieren
+  for (const st of STEPS) st.fields.push({ ...OUT, fn: 'seite_' + st.id });
 
   /* ======================= Nur sichtbare Antworten auswerten ======================= */
   function del(o, path) { const ks = path.split('.'); let c = o; for (let i = 0; i < ks.length - 1; i++) { if (!c || typeof c !== 'object') return; c = c[ks[i]]; } if (c && typeof c === 'object') delete c[ks[ks.length - 1]]; }
@@ -339,185 +448,153 @@
     return d;
   }
 
-  /* ======================= Gefahren (eine Quelle für alle Ausgaben) ======================= */
-  /** Gründe für die Gefahrenannahme – für Kurzsachverhalt und Übersicht (intern, mit Diagnosen). */
-  function gruende(d) {
-    const o = [], a = vmAge(d), an = anlass(d);
-    if (a != null && a < 14) o.push('Kind'); else if (a != null && a < 18) o.push('minderjährig');
-    const sz = suizidStufe(d);
-    if (sz === 'akut') o.push('akute Suizidgefahr'); else if (sz) o.push('Suizidäußerungen' + (has(get(d, 'suizid.wann')) ? ` (${clip(get(d, 'suizid.wann'), 40)})` : ''));
-    if (an.includes('orient') || /demenz|alzheimer/i.test(str(get(d, 'ges.krankWelche')))) o.push('orientierungslos / Demenz');
-    if (an.includes('med') || get(d, 'ges.medLeben') === 'ja') o.push('auf lebenswichtige Medikamente angewiesen');
-    if (an.includes('hilflos')) o.push('hilflos / körperlich eingeschränkt');
-    if (an.includes('witterung') || get(d, 'aus.witterung') === 'nein') o.push('nicht witterungsgerecht gekleidet');
-    if (an.includes('straftat') || get(d, 'mj.entz') === 'ja') o.push('Hinweis auf Straftat');
-    if (an.includes('unfall')) o.push('Hinweis auf Unfall');
-    if (an.includes('untypisch')) o.push('völlig untypisches Verhalten');
-    if (get(d, 'vm.unterbringung') === 'ja') o.push('aus Unterbringung entwichen');
-    return [...new Set(o)];
-  }
-  /** Suizid: 'akut' | 'ja' | '' – „früher“ nur bei ausdrücklich nicht aktuell. */
-  function suizidStufe(d) {
-    const an = anlass(d).includes('suizid'), ja = get(d, 'suizid.ja') === 'ja', akt = get(d, 'suizid.aktuell');
-    if ((ja && akt === 'ja') || (an && akt !== 'nein')) return 'akut';
-    if (ja || an) return 'ja';
-    return '';
+  /* ======================= Gefahr (eine Quelle für alle Ausgaben) ======================= */
+  /** Begründung als Fließtext: Voraussetzungen, Gefahr, je Gruppe die Anhaltspunkte, weitere Gründe. */
+  function begruendung(raw, o = {}) {
+    const d = prune(raw), p = P(d), a = vmAge(d), S = [];
+    const wer = vmName(d) || 'Die vermisste Person', k = abKlammer(d);
+    const verl = get(d, 'gef.verlassen'), unb = get(d, 'gef.unbekannt');
+    if (o.ohneVoraus) { /* steht im Kurzsachverhalt schon im Satz davor */ } else if (verl === 'ja') S.push(`${wer} hat ${p.seinen} gewohnten bzw. zugewiesenen Lebensbereich verlassen${k ? ` (${k})` : ''}${unb === 'ja' ? `; ${p.sein} Aufenthaltsort ist unbekannt` : ''}.`);
+    else if (unb === 'ja') S.push(`Der Aufenthaltsort ${vmName(d) ? 'von ' + vmName(d) : 'der vermissten Person'} ist unbekannt.`);
+    const gr = GRUPPEN.map(([gk, gl]) => [gl, indGruppe(d, gk)]).filter(x => x[1].length);
+    if (minor(d) || gr.length) S.push('Eine Gefahr für Leib oder Leben ist anzunehmen.');
+    else if (has(get(d, 'gef.text'))) S.push('Eine Gefahr für Leib oder Leben ist anzunehmen.');
+    else if (verl || unb || adult(d)) S.push('Eine Gefahr für Leib oder Leben ist [noch zu begründen].');
+    if (minor(d)) S.push(`${p.ER} ist ${ageEst(d) ? 'etwa ' : ''}${jahre(a)} alt${a < 14 ? ' – bei Kindern' : ' und damit minderjährig – bei Minderjährigen'} ist eine Gefahr grundsätzlich anzunehmen.`);
+    for (const [gl, L] of gr) {
+      const T = [], pers = L.filter(x => x.s);
+      if (pers.length) T.push(`${p.ER} ${praedikate(pers.map(x => x.s))}.`);
+      for (const x of L.filter(y => y.u)) T.push(x.u);
+      S.push(`${gl}: ${T.join(' ')}`);
+    }
+    if (has(get(d, 'gef.text'))) S.push(endDot(cap(str(get(d, 'gef.text')))));
+    return S.join(' ');
   }
   /** Für den Funk: nur einsatzrelevante Stichworte, keine Diagnosen. */
   function eilt(d) {
-    const o = [], a = vmAge(d), an = anlass(d), sz = suizidStufe(d);
-    if (sz === 'akut') o.push('akute Suizidgefahr'); else if (sz) o.push('Suizidäußerungen');
-    if (an.includes('orient') || /demenz|alzheimer/i.test(str(get(d, 'ges.krankWelche')))) o.push('orientierungslos');
-    if (an.includes('med') || get(d, 'ges.medLeben') === 'ja') o.push(get(d, 'ges.medMit') === 'nein' ? 'medizinischer Notfall möglich, Medikamente nicht dabei' : 'medizinischer Notfall möglich');
-    if (a != null && a < 14) o.push(`Kind, ${jahre(a)}`); else if (a != null && a < 18) o.push('minderjährig');
-    if (an.includes('hilflos')) o.push('hilflos');
-    if (an.includes('witterung') || get(d, 'aus.witterung') === 'nein') o.push('nicht witterungsgerecht gekleidet');
-    if (an.includes('straftat') || get(d, 'mj.entz') === 'ja') o.push('Straftat nicht ausgeschlossen');
-    if (an.includes('unfall')) o.push('Unfall möglich');
-    if (get(d, 'vm.unterbringung') === 'ja') o.push('aus Unterbringung entwichen');
+    const o = [], a = vmAge(d), I = ind(d);
+    if (I.some(k => ['suizidAnk', 'abschied', 'versuch'].includes(k))) o.push('Suizidgefahr');
+    for (const x of IND) if (I.includes(x.k) && x.f && x.g !== 'suizid') o.push(x.k === 'medis' && get(d, 'ges.medMit') === 'nein' ? 'medizinischer Notfall möglich, Medikamente nicht dabei' : x.f);
+    if (a != null && a < 14) o.unshift(`Kind, ${jahre(a)}`); else if (a != null && a < 18) o.unshift('minderjährig');
+    if (get(d, 'aus.witterung') === 'nein' && !o.includes('nicht witterungsgerecht gekleidet')) o.push('nicht witterungsgerecht gekleidet');
     return [...new Set(o)];
   }
-  const gefahrFragenOffen = d => ['ges.krank', 'ges.med', 'suizid.ja'].filter(k => !has(get(d, k)));
-  const alleNein = d => ['ges.krank', 'ges.med', 'suizid.ja'].every(k => get(d, k) === 'nein');
+  const gefahrDa = d => minor(d) || ind(d).length > 0 || has(get(d, 'gef.text'));
 
   /* ======================= Übersicht (Format des VUF-Assistenten) ======================= */
   function groups(raw) {
     const d = prune(raw), out = [];
-    const group = (n, title, sid, fn) => { const lines = []; fn((label, val) => { if (has(val)) lines.push([label, str(val)]); }); out.push({ n, title, sid, lines }); };
-    group('1', 'Meldung / Aufnahme', 'meldung', add => {
-      const md = get(d, 'einsatz.datum'), mz = get(d, 'einsatz.zeit'), weg = labelsOf(MELDEWEG, [get(d, 'einsatz.meldeweg')])[0];
-      add('Meldung', [md ? fmtDate(md) : '', has(mz) ? mz + ' Uhr' : '', weg || ''].filter(Boolean).join(', '));
-      const m = get(d, 'melder') || {};
-      const nm = nameOf(m), rolle = str(m.rolle);
-      add('Anzeigenerstatter/in', nm ? nm + (rolle ? ` (${rolle})` : '') : rolle ? `[Name] (${rolle})` : '');
-      const kr = arr(get(d, 'einsatz.kraefte')).filter(c => c && has(c.name)).map(c => [c.grad, c.name].filter(Boolean).join(' '));
-      add('Aufgenommen durch', [str(get(d, 'einsatz.rufname')), kr.join(', ')].filter(Boolean).join(' · '));
-    });
-    group('2', 'Vermisste Person', 'kern', add => {
+    const group = (n, title, sid, fn) => { const lines = []; let block = ''; fn((label, val) => { if (has(val)) lines.push([label, str(val)]); }, b => { block = b; }); out.push({ n, title, sid, lines, block }); };
+    group('1', 'Vermisste Person', 'person', add => {
       const p = vm(d), a = vmAge(d);
       add('Name', nameOf(p) || '[Name]');
       add('Geschlecht', { m: 'männlich', w: 'weiblich', d: 'divers' }[p.geschlecht] || '');
       add('Geburtsdatum', p.geb ? fmtDate(p.geb) + (a != null ? ` (${jahre(a)})` : '') : a != null ? `unbekannt (Alter ca. ${jahre(a)})` : '');
-      add('Wohnanschrift', p.anschrift);
-      add('Reagiert auf', get(d, 'ansp.rufname'));
-      add('Spricht', get(d, 'ansp.sprache'));
+      add('Wohnanschrift', wohnAdr(d));
     });
-    group('3', 'Einstufung / Gefahr', 'kern', add => {
-      const gr = gruende(d);
-      add('Gefahr für Leib oder Leben', gr.length ? 'ja – ' + gr.join(', ') : anlass(d).includes('keine') ? 'nicht erkennbar (Angabe)' : '[Begründung]');
-      if (has(get(d, 'gef.warum'))) add('Untypisch, weil', clip(get(d, 'gef.warum'), 300));
-      const go = labelsOf(GEFORTE, get(d, 'gef.orte'));
-      if (go.length) add('Gefahrenorte', go.join(', ') + (has(get(d, 'gef.ortWo')) ? ' – ' + str(get(d, 'gef.ortWo')) : ''));
+    group('2', 'Abgängig von', 'abgaengig', add => {
+      add('Anschrift', abAdr(d) || '[Anschrift]');
+      const art = [abWohn(d) ? 'Wohnort' : '', abBes(d) ? `Ort mit besonderer Bedeutung${abTyp(d) || abName(d) ? ': ' + [abTyp(d), abName(d)].filter(Boolean).join(' – ') : ''}` : ''].filter(Boolean);
+      add('Art des Ortes', art.join('; '));
+    });
+    group('3', 'Anlass zur Sorge', 'sorge', add => {
+      const v = get(d, 'gef.verlassen'), u = get(d, 'gef.unbekannt'), a = vmAge(d);
+      if (v) add('Lebensbereich verlassen', v === 'ja' ? 'ja' : 'nein');
+      if (u) add('Aufenthaltsort', u === 'ja' ? 'unbekannt' : 'bekannt');
+      add('Gefahr für Leib oder Leben', gefahrDa(d) ? 'ja' : '[Begründung]');
+      if (minor(d)) add('Minderjährig', `${a < 14 ? 'Kind' : 'Jugendliche/r'}, ${jahre(a)} – Gefahr grundsätzlich anzunehmen`);
+      for (const [gk, gl] of GRUPPEN) add(gl, indGruppe(d, gk).map(x => x.c).join(', '));
+      add('Weitere Gründe', clip(get(d, 'gef.text'), 300));
+      add('Erkrankung', get(d, 'ges.krankWelche'));
+      const md = [str(get(d, 'ges.medWelche')), has(get(d, 'ges.medLetzt')) ? 'zuletzt eingenommen: ' + str(get(d, 'ges.medLetzt')) : '', get(d, 'ges.medMit') ? 'dabei: ' + jnu(get(d, 'ges.medMit')) : ''].filter(Boolean);
+      add('Medikamente', md.join('; '));
+      const sz = [has(get(d, 'suizid.wann')) ? 'zuletzt: ' + str(get(d, 'suizid.wann')) : '', has(get(d, 'suizid.art')) ? 'Äußerung: ' + clip(get(d, 'suizid.art'), 120) : '', has(get(d, 'suizid.ort')) ? 'angekündigt: ' + str(get(d, 'suizid.ort')) : ''].filter(Boolean);
+      add('Suizidale Äußerungen', sz.join('; '));
       if (get(d, 'gef.waffen')) add('Zugang zu Waffen', jnu(get(d, 'gef.waffen')));
+      add('Gefahrenstellen', get(d, 'gef.ortWo'));
+      add('Möglicherweise beteiligt', get(d, 'gef.dritte'));
+      add('Sorgeberechtigt', labelsOf(SORGE, [get(d, 'mj.sorge')])[0] || '');
     });
-    group('4', 'Letzte Sichtung / Kontakt', 'sichtung', add => {
+    group('4', 'Letzte Sichtung', 'zuletzt', add => {
       const zg = [get(d, 'sicht.datum') ? fmtDate(get(d, 'sicht.datum')) : '', has(get(d, 'sicht.zeit')) ? 'ca. ' + get(d, 'sicht.zeit') + ' Uhr' : ''].filter(Boolean).join(', ');
       add('Zuletzt gesehen', zg || '[Zeitpunkt der letzten Sichtung]');
-      add('Ort', sichtOrt(d) || '[Ort der letzten Sichtung]');
-      const art = { telefon: 'telefonisch', nachricht: 'per Nachricht / online', kamera: 'auf Kamerabildern' }[get(d, 'sicht.art')] || '';
-      add('Gesehen von', [str(get(d, 'sicht.durch')), art].filter(Boolean).join(', '));
+      add('Ort', sichtOrt(d, true) || '[Ort der letzten Sichtung]');
+      add('Wie', labelsOf(SICHTART, [get(d, 'sicht.art')])[0] || '');
+      add('Gesehen von', get(d, 'sicht.durch'));
+      add('Abgängig', seit(d));
+    });
+    group('5', 'Entfernt', 'weg', add => {
       const ri = str(get(d, 'sicht.richtung')), f = fort(d), fd = str(get(d, 'sicht.fortDetail'));
-      add('Entfernte sich', [ri ? `Richtung ${ri}` : '', f && f !== 'unbekannt' ? f + (fd ? ` (${fd})` : '') : ''].filter(Boolean).join(', '));
+      add('Richtung', ri);
+      const pkw = f === 'mit dem Pkw' ? [str(get(d, 'pkw.beschr')), str(get(d, 'pkw.kz')).toUpperCase()].filter(Boolean).join(', ') : '';
+      add('Fortbewegung', f ? (labelsOf(FORT, [f])[0] || f) + (fd ? ` (${fd})` : '') + (pkw ? ` (${pkw})` : '') : '');
+      add('Zu Fuß', labelsOf(GEH, [get(d, 'sicht.geh')])[0] || '');
       const b = get(d, 'sicht.begleitung');
       add('Begleitung', b === 'begleitet' ? 'ja' + (has(get(d, 'sicht.begleitText')) ? ' – ' + str(get(d, 'sicht.begleitText')) : '') : b === 'allein' ? 'allein' : b === 'unbekannt' ? 'nicht bekannt' : '');
-      add('Letzter Kontakt', get(d, 'kontakt.letzt'));
-      add('Abgängig', seit(d).replace(/^seit/, 'seit'));
     });
-    group('5', 'Personenbeschreibung', 'aussehen', add => {
-      const gr = groesse(d), a = vmAge(d);
-      add('Alter', a != null ? (ageEst(d) ? 'ca. ' : '') + jahre(a) : '');
-      add('Statur', get(d, 'aus.statur'));
-      add('Größe', gr ? `ca. ${gr} cm` : has(get(d, 'aus.groesse')) ? `[${str(get(d, 'aus.groesse'))} – prüfen]` : '');
-      add('Haare', hair(d));
-      add('Bekleidung', has(get(d, 'aus.bekleidung')) ? clip(get(d, 'aus.bekleidung'), 300) + (get(d, 'aus.witterung') === 'nein' ? ' (nicht witterungsgerecht)' : '') : '');
-      add('Merkmale', labelsOf(MERKMALE, get(d, 'aus.merkmale')).join(', '));
-      add('Hilfsmittel / dabei', labelsOf(HILFE, get(d, 'aus.hilfsmittel')).join(', '));
-      add('Details', clip(get(d, 'aus.auffaellig'), 300));
-    });
-    group('6', 'Bei Antreffen', 'antreffen', add => {
-      add('Verhalten', labelsOf(VERHALTEN, get(d, 'ansp.verhalten')).join(', '));
-      add('Hinweis', clip(get(d, 'ges.hinweis'), 200));
-      add('Vorgehen', labelsOf(VORGEHEN, get(d, 'ansp.vorgehen')).join(', '));
-    });
-    group('7', 'Mitgeführt / Fahrzeuge', 'umfeld', add => {
-      add('Dabei', labelsOf(MIT, get(d, 'mit.gegenst')).join(', '));
-      add('Zurückgelassen', labelsOf(ZURUECK, get(d, 'mit.zurueck')).join(', '));
-      for (const [k, lab] of [['pkw', 'Pkw'], ['fz', 'Andere Fahrzeuge']]) {
-        const z = k === 'pkw' && fort(d) === 'mit dem Pkw' ? 'ja' : get(d, k + '.zugriff');
-        const det = [str(get(d, k + '.beschr')), str(get(d, k + '.kz')).toUpperCase()].filter(Boolean).join(', ');
-        const wo = { ja: 'steht am üblichen Abstellort', nein: 'fehlt', unbekannt: 'Verbleib unbekannt' }[get(d, k + '.vorOrt')] || '';
-        if (z === 'ja') add(lab, 'ja' + (det ? ' – ' + det : '') + (wo ? ` (${wo})` : '')); else if (z) add(lab, jnu(z));
-      }
-    });
-    group('8', 'Gesundheit', 'gefaehrdung', add => {
-      const kr = get(d, 'ges.krank');
-      if (kr === 'ja') add('Krankheiten', 'ja' + (has(get(d, 'ges.krankWelche')) ? ' – ' + str(get(d, 'ges.krankWelche')) : '')); else if (kr) add('Krankheiten', jnu(kr));
-      const md = get(d, 'ges.med');
-      if (md === 'ja') {
-        const det = [];
-        if (get(d, 'ges.medLeben')) det.push(get(d, 'ges.medLeben') === 'ja' ? 'lebenswichtig' : get(d, 'ges.medLeben') === 'nein' ? 'nicht lebenswichtig' : 'lebenswichtig: nicht bekannt');
-        if (has(get(d, 'ges.medWelche'))) det.push(str(get(d, 'ges.medWelche')));
-        if (has(get(d, 'ges.medLetzt'))) det.push('zuletzt eingenommen: ' + str(get(d, 'ges.medLetzt')));
-        if (get(d, 'ges.medMit')) det.push('dabei: ' + jnu(get(d, 'ges.medMit')));
-        add('Medikamente', 'ja' + (det.length ? ' – ' + det.join('; ') : ''));
-      } else if (md) add('Medikamente', jnu(md));
-      const su = get(d, 'suizid.ja');
-      if (su === 'ja') {
-        const det = [];
-        if (get(d, 'suizid.aktuell')) det.push(get(d, 'suizid.aktuell') === 'ja' ? 'aktuell' : 'nicht aktuell');
-        if (has(get(d, 'suizid.wann'))) det.push('zuletzt: ' + str(get(d, 'suizid.wann')));
-        if (has(get(d, 'suizid.art'))) det.push('Äußerung: ' + clip(get(d, 'suizid.art'), 120));
-        if (has(get(d, 'suizid.ort'))) det.push('angekündigt: ' + str(get(d, 'suizid.ort')));
-        if (get(d, 'suizid.versuch')) det.push('frühere Versuche: ' + jnu(get(d, 'suizid.versuch')));
-        if (get(d, 'suizid.abschied')) det.push('Abschiedsnachricht: ' + jnu(get(d, 'suizid.abschied')));
-        if (get(d, 'suizid.behandlung')) det.push('in Behandlung: ' + jnu(get(d, 'suizid.behandlung')));
-        add('Suizidale Äußerungen', 'ja' + (det.length ? ' – ' + det.join('; ') : ''));
-      } else if (su) add('Suizidale Äußerungen', jnu(su));
-      if (get(d, 'vm.betreuung')) add('Rechtliche Betreuung', jnu(get(d, 'vm.betreuung')));
-      if (get(d, 'vm.unterbringung')) add('Aus Unterbringung entwichen', jnu(get(d, 'vm.unterbringung')));
-      add('Einrichtung / Betreuer', get(d, 'vm.einrichtung'));
-    });
-    group('9', 'Handy / Ortung', 'sichtung', add => {
+    group('6', 'Handy / Ortung / Lichtbild', 'handy', add => {
       const h = get(d, 'umf.handy');
       if (h === 'ja') add('Handy', 'ja' + (has(get(d, 'umf.handyNr')) ? ' (Nummer siehe Personalien)' : '') + (get(d, 'umf.anruf') ? ' – ' + labelsOf(ANRUF, [get(d, 'umf.anruf')])[0] : '')); else if (h) add('Handy', jnu(h));
-      add('Ortung möglich über', labelsOf(ORTUNG, get(d, 'umf.ortung')).join(', '));
-    });
-    group('10', 'Umfeld / Ziele', 'umfeld', add => {
-      const orte = items(d, 'umf.orte'), fr = items(d, 'umf.freunde');
-      if (orte.length) add('Mögliche Ziele', orte.join('; '));
-      if (fr.length) add('Anlaufadressen', fr.join('; '));
-      const hg = labelsOf(HINTERGRUND, get(d, 'umf.hintergrund'));
-      add('Hintergrund', [hg.join(', '), clip(get(d, 'umf.hintergrundText'), 200)].filter(Boolean).join(' – '));
-      add('Sorgeberechtigt', labelsOf(SORGE, [get(d, 'mj.sorge')])[0] || '');
-      add('Einrichtung', get(d, 'mj.einrichtung'));
-      if (get(d, 'mj.konflikt')) add('Aufenthalt beim anderen Elternteil möglich', jnu(get(d, 'mj.konflikt')));
-      if (get(d, 'mj.entz')) add('Hinweise auf Mitnahme durch Dritte', jnu(get(d, 'mj.entz')));
-      add('Social Media / Schule', get(d, 'umf.social'));
-    });
-    group('11', 'Lichtbild / Vergleichsmaterial', 'lichtbild', add => {
+      const o = get(d, 'umf.ortung');
+      if (o === 'ja') add('Ortung möglich', 'ja' + (has(get(d, 'umf.ortungWie')) ? ' – ' + str(get(d, 'umf.ortungWie')) : '')); else if (o) add('Ortung möglich', jnu(o));
       const f = get(d, 'umf.fotos');
-      if (f === 'ja') add('Lichtbild', 'vorhanden – ' + (get(d, 'umf.fotosTw') === 'ja' ? 'in Teamwire eingestellt' : 'noch nicht in Teamwire') + (get(d, 'umf.fotoAktuell') === 'alt' ? ', älter (Aussehen verändert)' : get(d, 'umf.fotoAktuell') === 'jung' ? ', jünger als 1 Jahr' : ''));
-      else if (f) add('Lichtbild', jnu(f));
-      const b = get(d, 'umf.bereits');
-      if (b === 'ja') add('Bereits vermisst gewesen', 'ja' + [has(get(d, 'umf.bereitsWann')) ? ' – ' + str(get(d, 'umf.bereitsWann')) : '', has(get(d, 'umf.bereitsWo')) ? '; angetroffen: ' + str(get(d, 'umf.bereitsWo')) : ''].join(''));
-      else if (b) add('Bereits vermisst gewesen', jnu(b));
-      if (get(d, 'umf.vergleich')) add('Geruchsträger (Mantrailer)', jnu(get(d, 'umf.vergleich')));
+      if (f === 'ja') add('Lichtbild', 'vorhanden – ' + (get(d, 'umf.fotosTw') === 'ja' ? 'in Teamwire geteilt' : get(d, 'umf.fotosTw') === 'nein' ? 'noch nicht in Teamwire' : 'Teamwire: [offen]')); else if (f) add('Lichtbild', jnu(f));
     });
-    group('12', 'Erstmaßnahmen', 'suche', add => {
-      add('Abgesucht', labelsOf(ABGESUCHT, get(d, 'mn.abgesucht')).join(', '));
-      add('Veranlasst', labelsOf(MASSN, get(d, 'mn.liste')).join(', ') + (has(get(d, 'mn.lstZeit')) ? ` (Leitstelle ${get(d, 'mn.lstZeit')} Uhr)` : ''));
-      add('Übergabe', get(d, 'mn.uebergabe'));
-      if (get(d, 'melder.rueck')) add('Rückmeldung bei Rückkehr vereinbart', jnu(get(d, 'melder.rueck')));
+    group('7', 'Personenbeschreibung', 'pb', (add, setBlock) => {
+      const t = pbText(d);
+      if (t) setBlock(t);
+      else {
+        // ältere Fälle: Beschreibung stand direkt in der Vermisstensache
+        const alt = [['Statur', get(d, 'aus.statur')], ['Größe', has(get(d, 'aus.groesse')) ? `ca. ${str(get(d, 'aus.groesse'))} cm` : ''], ['Haare', [get(d, 'aus.haarlaenge'), get(d, 'aus.haarfarbe')].filter(has).join(', ')], ['Bekleidung', clip(get(d, 'aus.bekleidung'), 300)], ['Details', clip(get(d, 'aus.auffaellig'), 300)]];
+        for (const [l, v] of alt) add(l, v);
+      }
+      if (get(d, 'aus.witterung')) add('Kleidung witterungsgerecht', jnu(get(d, 'aus.witterung')));
+      add('Hilfsmittel / dabei', [labelsOf(HILFE, get(d, 'aus.hilfsmittel')).join(', '), str(get(d, 'aus.hilfsText'))].filter(Boolean).join(', '));
+      add('Social Media', clip(get(d, 'umf.social'), 200));
+    });
+    group('8', 'Bei Antreffen', 'antreffen', add => {
+      add('Wichtig', clip(get(d, 'ges.hinweis'), 240));
+      add('Reagiert auf', get(d, 'ansp.rufname'));
+      add('Spricht', get(d, 'ansp.sprache'));
+      add('Verhalten', labelsOf(VERHALTEN, get(d, 'ansp.verhalten')).join(', '));
+      add('Vorgehen', labelsOf(VORGEHEN, get(d, 'ansp.vorgehen')).join(', '));
+    });
+    group('9', 'Hinweisgeber/in', 'hinweis', add => {
+      const n = hgName(d), r = str(get(d, 'hg.rolle'));
+      add('Name', n ? n + (r ? ` (${r})` : '') : r ? `[Name] (${r})` : '');
+      add('Aufenthaltsort', hgAdr(d));
+    });
+    group('10', 'Absuche', 'absuche', add => {
+      if (get(d, 'umf.vergleich')) add('Geruchsträger (Mantrailer)', jnu(get(d, 'umf.vergleich')));
+      add('Abgesucht', [labelsOf(ABGESUCHT, get(d, 'mn.abgesucht')).join(', '), str(get(d, 'mn.absText'))].filter(Boolean).join(', '));
+      if (get(d, 'hg.rueck')) add('Rückmeldung bei Rückkehr vereinbart', jnu(get(d, 'hg.rueck')));
+    });
+    group('11', 'Anlaufadressen', 'anlauf', add => {
+      arr(get(d, 'anlauf')).forEach((x, i) => { const b = str(x && x.bez), a = adr(x && x.adr); if (b || a) add(b || `Anlaufadresse ${i + 1}`, a || '[Anschrift]'); });
+      const b = get(d, 'umf.bereits');
+      if (b === 'ja') add('Schon einmal vermisst', 'ja' + (has(get(d, 'umf.bereitsWo')) ? '; damals angetroffen: ' + str(get(d, 'umf.bereitsWo')) : ''));
+      else if (b) add('Schon einmal vermisst', jnu(b));
+    });
+    group('12', 'Mitgeführt / zurückgelassen', 'dabei', add => {
+      add('Mitgeführt', [labelsOf(MIT, get(d, 'mit.gegenst')).join(', '), str(get(d, 'mit.text'))].filter(Boolean).join(', '));
+      add('Zurückgelassen', [labelsOf(ZURUECK, get(d, 'mit.zurueck')).join(', '), str(get(d, 'mit.zText'))].filter(Boolean).join(', '));
+    });
+    group('13', 'Meldung / Aufnahme', 'aufnahme', add => {
+      const md = get(d, 'einsatz.datum'), mz = get(d, 'einsatz.zeit'), weg = labelsOf(MELDEWEG, [get(d, 'einsatz.meldeweg')])[0];
+      add('Meldung', [md ? fmtDate(md) : '', has(mz) ? mz + ' Uhr' : '', weg || ''].filter(Boolean).join(', '));
+      const kr = arr(get(d, 'einsatz.kraefte')).filter(c => c && has(c.name)).map(c => [c.grad, c.name].filter(Boolean).join(' '));
+      add('Aufgenommen durch', [str(get(d, 'einsatz.rufname')), kr.join(', ')].filter(Boolean).join(' · '));
     });
     return out;
   }
+  const zeilen = x => [...x.lines.map(([l, v]) => `– ${l}: ${v}`), ...(x.block ? [x.block] : [])].join('\n');
   /** Abschnitte für die Ergebnisansicht: [Nr, Titel, Text, Schritt]. */
   function text(d) {
-    return groups(d).map(x => [x.n, x.title, x.lines.length ? x.lines.map(([l, v]) => `– ${l}: ${v}`).join('\n') : '– nichts erfasst –', x.sid]);
+    return groups(d).map(x => [x.n, x.title, x.lines.length || x.block ? zeilen(x) : '– nichts erfasst –', x.sid]);
   }
   /** Zum Kopieren – im Format des VUF-Assistenten, ohne Telefonnummern. */
   function plain(raw) {
-    const body = groups(raw).filter(x => x.lines.length).map(x => x.title.toUpperCase() + '\n' + x.lines.map(([l, v]) => '   -  ' + l + ': ' + v).join('\n')).join('\n\n');
+    const body = groups(raw).filter(x => x.lines.length || x.block).map(x => x.title.toUpperCase() + '\n' + [...x.lines.map(([l, v]) => '   -  ' + l + ': ' + v), ...(x.block ? [x.block.split('\n').map(z => '   ' + z).join('\n')] : [])].join('\n')).join('\n\n');
     return 'Vermisste Person' + (vmName(raw) ? ' – ' + vmName(raw) : '') + '\n\n' + body + stand(raw);
   }
   /** Prüfbarkeit: Stand und Aufnehmende am Ende jeder längeren Ausgabe. */
@@ -531,68 +608,59 @@
     const ids = arr(st.gen);
     return text(d).filter(s => ids.includes(s[0])).map(s => `${s[0]} ${s[1]}\n${s[2]}`).join('\n\n');
   }
+  /** Text unter einer Seite: die Begründung auf den Gefahrseiten, sonst der Abschnitt der Übersicht. */
+  function seite(id, raw) {
+    if (id === 'sorge' || id === 'gefahr') return begruendung(raw);
+    if (id === 'details') { const g3 = groups(raw).find(x => x.n === '3'), skip = new Set(['Lebensbereich verlassen', 'Aufenthaltsort', 'Gefahr für Leib oder Leben', 'Minderjährig', 'Weitere Gründe', ...GRUPPEN.map(x => x[1])]); const L = g3.lines.filter(([l]) => !skip.has(l)); return [begruendung(raw), L.map(([l, v]) => `– ${l}: ${v}`).join('\n')].filter(Boolean).join('\n\n'); }
+    const st = STEPS.find(s => s.id === id), x = st && groups(raw).find(y => arr(st.gen).includes(y.n));
+    return x && (x.lines.length || x.block) ? zeilen(x) : '';
+  }
 
   /* ======================= Kurzsachverhalt (indirekte Rede) ======================= */
   function kurz(raw) {
-    const d = prune(raw), m = get(d, 'melder') || {}, p = vm(d), a = vmAge(d);
+    const d = prune(raw), h = hg(d), p = vm(d), a = vmAge(d);
     const md = get(d, 'einsatz.datum'), mz = get(d, 'einsatz.zeit');
-    const rolle = str(m.rolle), weg = { vorort: 'vor Ort', telefon: 'telefonisch', wache: 'auf der Wache' }[get(d, 'einsatz.meldeweg')] || '';
-    const wer = (nameOf(m) || '[Name]') + (rolle ? ` (${rolle})` : '');
-    const appo = [p.geb ? `geb. ${fmtDate(p.geb)}${a != null ? ` (${jahre(a)})` : ''}` : a != null ? `ca. ${jahre(a)} alt` : '', has(p.anschrift) ? `wohnhaft ${str(p.anschrift)}` : ''].filter(Boolean);
+    const rolle = str(h.rolle), weg = { vorort: 'vor Ort', telefon: 'telefonisch', wache: 'auf der Wache' }[get(d, 'einsatz.meldeweg')] || '';
+    const wer = (hgName(d) || '[Name]') + (rolle ? ` (${rolle})` : '');
+    const appo = [p.geb ? `geb. ${fmtDate(p.geb)}${a != null ? ` (${jahre(a)})` : ''}` : a != null ? `ca. ${jahre(a)} alt` : '', wohnAdr(d) ? `wohnhaft ${wohnAdr(d)}` : ''].filter(Boolean);
     const s = [];
     s.push(`Am ${md ? fmtDate(md) : '[Datum]'}${has(mz) ? ` um ${mz} Uhr` : ''} meldete ${wer}${weg ? ' ' + weg : ''} ${nameOf(p) || '[vermisste Person]'}${appo.length ? ', ' + appo.join(', ') + ',' : ''} als vermisst.`);
-    const nach = m.geschlecht === 'w' ? 'Nach ihren Angaben' : m.geschlecht === 'm' ? 'Nach seinen Angaben' : 'Nach Angaben der anzeigenden Person';
+    const nach = h.geschlecht === 'w' ? 'Nach ihren Angaben' : h.geschlecht === 'm' ? 'Nach seinen Angaben' : 'Nach Angaben der hinweisgebenden Person';
+    const abSatz = abBes(d) && (abName(d) || abTyp(d)) ? `aus der Einrichtung ${abName(d) ? '„' + abName(d) + '“ ' : ''}(${[abTyp(d), abAdr(d)].filter(Boolean).join(', ')})` : abAdr(d) ? `von der ${abWohn(d) ? 'Wohnanschrift' : 'Anschrift'} ${abAdr(d)}` : '';
+    const verl = get(d, 'gef.verlassen') === 'ja', unb = get(d, 'gef.unbekannt') === 'ja';
+    if (abSatz) s.push(`${ER(d)} sei ${abSatz} abgängig${unb ? `, ${P(d).sein} Aufenthaltsort sei unbekannt` : ''}.`);
     const sd = get(d, 'sicht.datum'), sz = get(d, 'sicht.zeit'), wann = `am ${sd ? fmtDate(sd) : '[Datum]'}${has(sz) ? ` gegen ${sz} Uhr` : ''}`;
-    const ort = sichtOrt(d), durch = str(get(d, 'sicht.durch')), art = get(d, 'sicht.art');
+    const ort = sichtOrt(d, true), durch = str(get(d, 'sicht.durch')), art = get(d, 'sicht.art');
     const f = fort(d), ri = str(get(d, 'sicht.richtung')), fd = str(get(d, 'sicht.fortDetail'));
     const weg2 = [f && f !== 'unbekannt' ? f + (fd ? ` (${fd})` : '') : '', ri && !/^unbekannt$/i.test(ri) ? `in Richtung ${ri}` : ''].filter(Boolean).join(' ');
     let s2;
-    if (art === 'telefon' || art === 'nachricht') s2 = `${nach} habe der letzte ${art === 'telefon' ? 'telefonische ' : ''}Kontakt ${wann}${art === 'nachricht' ? ' per Nachricht' : ''} bestanden${durch ? ` (mit: ${durch})` : ''}${ort ? `; ${er(d)} habe sich zu dieser Zeit ${ort} aufgehalten` : ''}`;
+    if (art === 'telefon' || art === 'nachricht') s2 = `${nach} habe der letzte ${art === 'telefon' ? 'telefonische ' : ''}Kontakt ${wann}${art === 'nachricht' ? ' per Nachricht' : ''} bestanden${durch ? ` (mit: ${durch})` : ''}${ort ? `; ${er(d)} habe sich zu diesem Zeitpunkt ${ort} befunden` : ''}`;
     else s2 = `${nach} sei ${er(d)} zuletzt ${wann} ${ort || '[Ort]'} gesehen worden${durch ? ` (von: ${durch})` : ''}${weg2 ? ` und habe sich ${weg2} entfernt` : ''}`;
     s.push(s2 + '.');
     if (get(d, 'sicht.begleitung') === 'begleitet') s.push(`${ER(d)} sei in Begleitung${has(get(d, 'sicht.begleitText')) ? ` (${str(get(d, 'sicht.begleitText'))})` : ''} unterwegs gewesen.`);
-    const fz = [];
-    if (fort(d) === 'mit dem Pkw' || get(d, 'pkw.zugriff') === 'ja') fz.push([str(get(d, 'pkw.beschr')) || 'ein Pkw', has(get(d, 'pkw.kz')) ? 'amtl. Kennzeichen ' + str(get(d, 'pkw.kz')).toUpperCase() : ''].filter(Boolean).join(', ') + ({ ja: ' (steht am üblichen Abstellort)', nein: ' (fehlt)', unbekannt: ' (Verbleib unbekannt)' }[get(d, 'pkw.vorOrt')] || ''));
-    if (get(d, 'fz.zugriff') === 'ja') fz.push([str(get(d, 'fz.beschr')) || 'ein weiteres Fahrzeug', has(get(d, 'fz.kz')) ? 'Kennzeichen ' + str(get(d, 'fz.kz')).toUpperCase() : ''].filter(Boolean).join(', ') + ({ ja: ' (steht am üblichen Abstellort)', nein: ' (fehlt)', unbekannt: ' (Verbleib unbekannt)' }[get(d, 'fz.vorOrt')] || ''));
-    if (fz.length) s.push(`${ER(d)} habe Zugriff auf ${fz.join('; ')}.`);
-    const gr = gruende(d);
-    if (has(get(d, 'ges.krankWelche'))) gr.push('Erkrankung: ' + str(get(d, 'ges.krankWelche')));
-    if (gr.length) s.push(`Eine Gefahr für Leib oder Leben wird angenommen (${[...new Set(gr)].join('; ')}).`);
-    else if (alleNein(d) || anlass(d).includes('keine')) s.push('Anhaltspunkte für eine Gefahr für Leib oder Leben ergaben sich bislang nicht.');
-    else s.push('Gefahrenbewertung: [noch offen].');
-    const ab = labelsOf(ABGESUCHT, get(d, 'mn.abgesucht')), ma = labelsOf(MASSN, get(d, 'mn.liste'));
+    const b = begruendung(raw, { ohneVoraus: !!abSatz && (verl || unb) }); if (b) s.push(b);
+    const ab = [...labelsOf(ABGESUCHT, get(d, 'mn.abgesucht')), str(get(d, 'mn.absText'))].filter(Boolean);
     if (ab.length) s.push(`Abgesucht wurden: ${ab.join(', ')}.`);
-    if (ma.length) s.push(`Veranlasst: ${ma.join(', ')}.`);
-    if (has(get(d, 'mn.uebergabe'))) s.push(`Übergeben an ${endDot(get(d, 'mn.uebergabe'))}`);
+    if (get(d, 'hg.rueck') === 'ja') s.push('Eine Rückmeldung bei Rückkehr wurde vereinbart.');
     return s.join(' ');
   }
 
   /* ======================= Fahndung (Gefahr zuerst, funkfähig, ohne Diagnosen) ======================= */
   function fahndung(raw) {
-    const d = prune(raw), p = vm(d), a = vmAge(d);
-    const L = [];
-    const ei = eilt(d);
+    const d = prune(raw), p = vm(d), a = vmAge(d), L = [], ei = eilt(d);
     L.push('VERMISSTENFAHNDUNG' + (ei.length ? ' – EILT: ' + ei.slice(0, 4).join(', ') : '') + '.');
-    for (const k of ['pkw', 'fz']) {
-      const mit = (k === 'pkw' && fort(d) === 'mit dem Pkw') || (get(d, k + '.zugriff') === 'ja' && get(d, k + '.vorOrt') !== 'ja');
-      if (!mit) continue;
-      const det = [has(get(d, k + '.kz')) && !/unbekannt|\?/.test(str(get(d, k + '.kz'))) ? str(get(d, k + '.kz')).toUpperCase() : '', str(get(d, k + '.beschr'))].filter(Boolean).join(', ');
-      const sicher = (k === 'pkw' && fort(d) === 'mit dem Pkw') || get(d, k + '.vorOrt') === 'nein';
-      L.push(`${sicher ? 'Unterwegs mit' : 'Möglicherweise unterwegs mit'}: ${k === 'pkw' ? 'Pkw' : 'Fahrzeug'}${det ? ' ' + det : ' [Beschreibung, Kennzeichen]'}.`);
-    }
-    const gr = groesse(d);
-    const sig = [{ m: 'männlich', w: 'weiblich', d: 'divers' }[p.geschlecht] || '', a != null ? `${ageEst(d) ? 'ca. ' : ''}${a} J.` : '[Alter]', gr ? `ca. ${gr} cm` : '', get(d, 'aus.statur') || '', hair(d), labelsOf(MERKMALE, get(d, 'aus.merkmale')).filter(x => !/Zahn/.test(x)).join(', ')].filter(Boolean);
-    L.push(`${nameOf(p) || '[Name]'}, ${sig.join(', ')}.`);
-    if (has(get(d, 'aus.bekleidung'))) L.push(endDot(`Bekleidung: ${clip(get(d, 'aus.bekleidung'), 160).replace(/[.;,\s]+$/, '')}${get(d, 'aus.witterung') === 'nein' && !ei.includes('nicht witterungsgerecht gekleidet') ? ' (nicht witterungsgerecht)' : ''}`));
-    else L.push('Bekleidung: [Beschreibung].');
-    const bes = [labelsOf(HILFE, get(d, 'aus.hilfsmittel')).join(', '), clip(get(d, 'aus.auffaellig'), 100)].filter(Boolean);
+    if (fort(d) === 'mit dem Pkw') { const det = [has(get(d, 'pkw.kz')) ? str(get(d, 'pkw.kz')).toUpperCase() : '', str(get(d, 'pkw.beschr'))].filter(Boolean).join(', '); L.push(`Unterwegs mit: Pkw${det ? ' ' + det : ' [Beschreibung, Kennzeichen]'}.`); }
+    const sig = [{ m: 'männlich', w: 'weiblich', d: 'divers' }[p.geschlecht] || '', a != null ? `${ageEst(d) ? 'ca. ' : ''}${a} J.` : '[Alter]'].filter(Boolean);
+    L.push(endDot(`${nameOf(p) || '[Name]'}, ${sig.join(', ')}`));
+    const pk = pbKurz(d);
+    if (pk) L.push(endDot(`Beschreibung: ${clip(pk, 220).replace(/[.;,\s]+$/, '')}`)); else L.push('Beschreibung: [Personenbeschreibung].');
+    const bes = [get(d, 'aus.witterung') === 'nein' && !ei.includes('nicht witterungsgerecht gekleidet') ? 'nicht witterungsgerecht gekleidet' : '', labelsOf(HILFE, get(d, 'aus.hilfsmittel')).join(', '), clip(get(d, 'aus.hilfsText'), 60)].filter(Boolean);
     if (bes.length) L.push(`Besonderheiten: ${bes.join('; ')}.`);
     const sd = get(d, 'sicht.datum'), sz = get(d, 'sicht.zeit'), f = fort(d), ri = str(get(d, 'sicht.richtung'));
-    const zl = [sd ? relDay(sd, d) + (has(sz) ? ' ' + sz : '') : '[Zeit]', sichtOrt(d, true) || '[Ort]', ri && !/^unbekannt$/i.test(ri) ? 'Richtung ' + ri : '', f && f !== 'unbekannt' ? f.replace(/^mit dem /, 'mit ').replace('mit öffentlichen Verkehrsmitteln', 'mit Bus/Bahn') + (has(get(d, 'sicht.fortDetail')) ? ` (${clip(get(d, 'sicht.fortDetail'), 40)})` : '') : '', get(d, 'sicht.begleitung') === 'begleitet' ? 'in Begleitung' : ''].filter(Boolean);
+    const zl = [sd ? relDay(sd, d) + (has(sz) ? ' ' + sz : '') : '[Zeit]', sichtOrt(d, true) || '[Ort]', ri && !/^unbekannt$/i.test(ri) ? 'Richtung ' + ri : '', f && f !== 'unbekannt' ? f.replace(/^mit dem /, 'mit ').replace('mit öffentlichen Verkehrsmitteln', 'mit Bus/Bahn') : '', get(d, 'sicht.geh') === 'langsam' || get(d, 'sicht.geh') === 'gehhilfe' ? labelsOf(GEH, [get(d, 'sicht.geh')])[0] : ''].filter(Boolean);
     L.push(endDot(`Zuletzt: ${zl.join(', ')}${seit(d) ? '; ' + seit(d) : ''}`));
-    const ziele = [...items(d, 'umf.orte').slice(0, 3), has(get(d, 'suizid.ort')) ? str(get(d, 'suizid.ort')) + ' (angekündigt)' : '', has(get(d, 'umf.bereitsWo')) ? str(get(d, 'umf.bereitsWo')) + ' (früherer Antreffort)' : ''].filter(Boolean).map(x => clip(x, 60));
-    const go = labelsOf(GEFORTE, get(d, 'gef.orte'));
-    const zg = [ziele.length ? 'Mögliche Ziele: ' + ziele.join('; ') : '', go.length ? 'Gefahrenorte: ' + go.join(', ') + (has(get(d, 'gef.ortWo')) ? ` (${clip(get(d, 'gef.ortWo'), 60)})` : '') : ''].filter(Boolean);
+    const ziele = [...arr(get(d, 'anlauf')).map(x => str(x && x.bez) || adr(x && x.adr)).filter(Boolean).slice(0, 3), has(get(d, 'suizid.ort')) ? str(get(d, 'suizid.ort')) + ' (angekündigt)' : '', has(get(d, 'umf.bereitsWo')) ? str(get(d, 'umf.bereitsWo')) + ' (früherer Antreffort)' : ''].filter(Boolean).map(x => clip(x, 60));
+    const zg = [ziele.length ? 'Mögliche Ziele: ' + ziele.join('; ') : '', has(get(d, 'gef.ortWo')) ? 'Gefahrenstellen: ' + clip(get(d, 'gef.ortWo'), 60) : ''].filter(Boolean);
     if (zg.length) L.push(zg.join('. ') + '.');
     const an = [];
     if (has(get(d, 'ansp.rufname'))) an.push(`reagiert auf ${clip(get(d, 'ansp.rufname'), 40)}`);
@@ -606,91 +674,66 @@
     return L.join('\n');
   }
 
-  /* ======================= Offene Punkte: Gefahr → Maßnahmen → Lücken → Plausibilität → Übergabe ======================= */
+  /* ======================= Offene Punkte: Gefahr → Maßnahmen → Lücken → Plausibilität ======================= */
   function offen(raw) {
-    const d = prune(raw), o = [], m = get(d, 'melder') || {}, p = vm(d), a = vmAge(d), ml = arr(get(d, 'mn.liste')), ab = arr(get(d, 'mn.abgesucht'));
-    // 1. Gefahr und Dringlichkeit (neutral formuliert – landen ggf. als To-do im Planner)
-    const sz = suizidStufe(d);
-    if (sz === 'akut') o.push('Akute Suizidgefahr: Leitstelle sofort informieren, Eigensicherung beachten.');
-    if (get(d, 'suizid.ja') === 'ja' && !get(d, 'suizid.aktuell')) o.push('Suizidäußerungen: Zeitpunkt und Aktualität klären.');
-    if (anlass(d).includes('suizid') && !has(get(d, 'suizid.ja'))) o.push('Suizidgefahr angegeben: Einzelheiten (Äußerungen, Ort, Mittel) erheben.');
+    const d = prune(raw), o = [], p = vm(d), a = vmAge(d), ab = arr(get(d, 'mn.abgesucht')), I = ind(d);
+    // 1. Gefahr und Dringlichkeit
+    if (I.some(k => ['suizidAnk', 'abschied', 'versuch'].includes(k))) o.push('Suizidgefahr: Leitstelle sofort informieren, Eigensicherung beachten.');
     if (get(d, 'gef.waffen') === 'ja') o.push('Zugang zu Waffen: Eigensicherung; Verbleib der Waffen klären.');
-    if (anlass(d).includes('med') || get(d, 'ges.medLeben') === 'ja') o.push(`Lebenswichtige Medikamente: Dringlichkeit berücksichtigen${has(get(d, 'ges.medLetzt')) ? '' : '; letzte Einnahme klären'}.`);
-    if (a != null && a < 18) o.push(`Minderjährig: Gefahr für Leib oder Leben anzunehmen – Leitstelle/DGL sofort informieren; Sorgeberechtigte feststellen${has(get(d, 'mj.einrichtung')) || get(d, 'mj.sorge') === 'vormund' ? '; Jugendamt informieren' : ''}.`);
-    if (get(d, 'mj.konflikt') === 'ja' || get(d, 'mj.entz') === 'ja') o.push('Mögliche Entziehung Minderjähriger (§ 235 StGB): Kriminalwache/KK einbinden.');
-    if (adult(d) && !gruende(d).length) o.push('Volljährig, keine Gefahr für Leib oder Leben dokumentiert – Vermisstenkriterium prüfen und begründen.');
-    const go = arr(get(d, 'gef.orte'));
-    if (go.includes('bahn')) o.push('Bahnstrecke in der Nähe: Bundespolizei/DB über die Leitstelle informieren.');
-    if (go.includes('gewaesser')) o.push('Gewässer in der Nähe: Absuche (Feuerwehr/DLRG, Drohne) über die Leitstelle prüfen.');
-    // 2. Erstmaßnahmen, die noch nicht dokumentiert sind
-    if (!ml.includes('lst')) o.push('Leitstelle informieren und Fahndungstext durchgeben.');
-    if (!ab.includes('wohnung')) o.push('Wohnung bzw. Haus absuchen, auch Keller, Dachboden, Garage und Fahrzeuge.');
-    else if (!ab.includes('keller') || !ab.includes('garage')) o.push('Absuche ergänzen: Keller/Dachboden, Garage, Garten und Nebengebäude.');
+    if (I.includes('medis')) o.push(`Lebenswichtige Medikamente: Dringlichkeit berücksichtigen${has(get(d, 'ges.medLetzt')) ? '' : '; letzte Einnahme klären'}.`);
+    if (a != null && a < 18) o.push(`Minderjährig: Gefahr für Leib oder Leben anzunehmen – Leitstelle/DGL sofort informieren; Sorgeberechtigte feststellen${['jugend', 'kinderheim'].includes(get(d, 'ab.typ')) || get(d, 'mj.sorge') === 'vormund' ? '; Jugendamt informieren' : ''}.`);
+    if (I.includes('sorgerecht') || I.includes('dritte')) o.push('Mögliche Straftat (z. B. Entziehung Minderjähriger, § 235 StGB): Kriminalwache/KK einbinden.');
+    if (I.includes('gefahrort')) o.push('Gefahrenstellen in der Nähe: Absuche (Feuerwehr/DLRG, Bundespolizei/DB, Drohne) über die Leitstelle prüfen.');
+    if (adult(d) && !gefahrDa(d)) o.push('Volljährig, keine Gefahr für Leib oder Leben begründet – Anhaltspunkte auf der Seite „Was spricht für eine Gefahr?“ antippen.');
+    if (get(d, 'gef.verlassen') !== 'ja' || get(d, 'gef.unbekannt') !== 'ja') o.push('Voraussetzungen klären: Lebensbereich verlassen? Aufenthaltsort unbekannt?');
+    // 2. Maßnahmen, die noch nicht dokumentiert sind
+    if (!ab.includes('raeume')) o.push('Alle zugänglichen Räume absuchen, auch Keller und Dachboden.');
+    else { const fehltAb = labelsOf(ABGESUCHT, ['grundstueck', 'garage', 'garten', 'neben'].filter(x => !ab.includes(x))); if (fehltAb.length) o.push(`Absuche ergänzen: ${joinList(fehltAb)}.`); }
     if (!ab.includes('nah')) o.push('Nahbereich absuchen.');
-    if (!ml.includes('kh')) o.push('Krankenhäuser und Gewahrsam abfragen.');
-    if ((get(d, 'umf.handy') === 'ja' || arr(get(d, 'umf.ortung')).length) && !ml.includes('ortung')) o.push('Standortermittlung über Leitstelle/KK anregen; vorhandene Standortfreigaben der Angehörigen sofort nutzen.');
+    if ((get(d, 'umf.handy') === 'ja' || get(d, 'umf.ortung') === 'ja')) o.push('Standortermittlung über Leitstelle/KK anregen; vorhandene Standortfreigaben der Angehörigen sofort nutzen.');
     if (get(d, 'umf.vergleich') === 'ja') o.push('Geruchsträger für den Mantrailer unberührt sichern; Startpunkt nicht betreten lassen.');
-    if (get(d, 'umf.fotos') === 'ja' && get(d, 'umf.fotosTw') !== 'ja') o.push('Lichtbild in Teamwire einstellen.');
+    if (get(d, 'umf.fotos') === 'ja' && get(d, 'umf.fotosTw') !== 'ja') o.push('Lichtbild in Teamwire teilen.');
     else if (get(d, 'umf.fotos') === 'nein') o.push('Lichtbild beschaffen (Angehörige, Social Media, Ausweis).');
-    if (get(d, 'melder.rueck') !== 'ja') o.push('Rückmeldung bei Rückkehr mit der anzeigenden Person vereinbaren.');
+    if (get(d, 'hg.rueck') !== 'ja') o.push('Rückmeldung bei Rückkehr mit der hinweisgebenden Person vereinbaren.');
     // 3. Lücken
     const fehlt = [];
     if (!has(p.geschlecht)) fehlt.push('Geschlecht');
     if (!has(p.nachname) && !has(p.vorname)) fehlt.push('Name');
     if (a == null) fehlt.push('Geburtsdatum bzw. Alter');
     if (!has(get(d, 'sicht.datum')) || !has(get(d, 'sicht.zeit'))) fehlt.push('Zeitpunkt der letzten Sichtung');
-    if (!has(get(d, 'sicht.ort'))) fehlt.push('Ort der letzten Sichtung');
+    if (!sichtOrt(d)) fehlt.push('Ort der letzten Sichtung');
     if (fehlt.length) o.push(`Für die Fahndung fehlt: ${joinList(fehlt)}.`);
-    const besch = [['aus.groesse', 'Größe'], ['aus.statur', 'Statur'], ['aus.haarfarbe', 'Haare'], ['aus.bekleidung', 'Bekleidung']].filter(([k]) => !has(get(d, k))).map(x => x[1]);
-    if (besch.length) o.push(`Personenbeschreibung vervollständigen: ${joinList(besch)}.`);
-    const gf = gefahrFragenOffen(d).map(k => ({ 'ges.krank': 'Krankheiten', 'ges.med': 'Medikamente', 'suizid.ja': 'Suizidalität' }[k]));
-    if (gf.length) o.push(`Gefahrenfragen offen (${joinList(gf)}) – Einstufung sonst nicht belastbar.`);
-    const unb = [['ges.krank', 'Krankheiten'], ['ges.med', 'Medikamente'], ['suizid.ja', 'Suizidalität'], ['ges.medLeben', 'ob Medikamente lebenswichtig sind']].filter(([k]) => get(d, k) === 'unbekannt').map(x => x[1]);
-    if (unb.length) o.push(`Nicht bekannt: ${joinList(unb)} – bei Angehörigen oder Hausarzt nachfragen.`);
-    if (get(d, 'ges.med') === 'ja' && !get(d, 'ges.medLeben')) o.push('Klären, ob die Medikamente lebenswichtig sind.');
-    if (!has(nameOf(m))) o.push('Name der anzeigenden Person erheben.');
-    if (!has(m.tel)) o.push('Erreichbarkeit der anzeigenden Person erheben.');
+    if (!abAdr(d)) o.push('Anschrift, von der die Person abgängig ist, eintragen.');
+    if (!pbIds(d).length && !has(get(d, 'aus.bekleidung'))) o.push('Personenbeschreibung aufnehmen (Seite „Personenbeschreibung“).');
+    if (!has(get(d, 'aus.witterung'))) o.push('Klären, ob die Kleidung witterungsgerecht ist.');
+    if (!hgName(d)) o.push('Name der hinweisgebenden Person erheben.');
+    if (!has(hg(d).tel)) o.push('Telefonnummer der hinweisgebenden Person erheben.');
     if (!has(get(d, 'umf.handy'))) o.push('Klären, ob ein Handy mitgeführt wird.');
-    if (get(d, 'umf.handy') === 'ja' && !has(get(d, 'umf.handyNr'))) o.push('Rufnummer des mitgeführten Handys erheben.');
+    if (get(d, 'umf.handy') === 'ja' && !has(get(d, 'umf.handyNr'))) o.push('Telefonnummer des mitgeführten Handys erheben.');
     if (!has(get(d, 'umf.fotos'))) o.push('Klären, ob ein aktuelles Lichtbild vorliegt.');
-    for (const [k, lab] of [['pkw', 'Pkw'], ['fz', 'weiteren Fahrzeugs']]) {
-      const z = k === 'pkw' && fort(d) === 'mit dem Pkw' ? 'ja' : get(d, k + '.zugriff');
-      if (z !== 'ja') continue;
-      const kz = str(get(d, k + '.kz'));
-      if (!kz || /unbekannt|\?/i.test(kz)) o.push(`Kennzeichen des ${lab} erheben.`);
-      if (!get(d, k + '.vorOrt')) o.push(`Klären, ob das Fahrzeug (${k === 'pkw' ? 'Pkw' : 'weiteres Fahrzeug'}) am üblichen Abstellort steht.`);
-      else if (get(d, k + '.vorOrt') !== 'ja') o.push(`${k === 'pkw' ? 'Pkw' : 'Fahrzeug'} fehlt bzw. Verbleib unbekannt – in die Fahndung einbeziehen (Sachfahndung).`);
-    }
+    if (fort(d) === 'mit dem Pkw' && !has(get(d, 'pkw.kz'))) o.push('Kennzeichen des Pkw erheben.');
     if (get(d, 'umf.bereits') === 'ja' && !has(get(d, 'umf.bereitsWo'))) o.push('Früheren Antreffort erfragen.');
-    if (get(d, 'umf.bereits') === 'ja' && has(get(d, 'umf.bereitsWo'))) o.push(`Früheren Antreffort prüfen: ${clip(get(d, 'umf.bereitsWo'), 80)}.`);
-    const orte = items(d, 'umf.orte'), fr = items(d, 'umf.freunde');
-    if (orte.length || fr.length) o.push(`Mögliche Ziele und Anlaufadressen abklären (${orte.length + fr.length}).`);
+    const n = arr(get(d, 'anlauf')).filter(x => x && (has(x.bez) || adrDa(x.adr))).length;
+    if (n) o.push(`Mögliche Anlaufadressen abklären (${n}).`);
     // 4. Plausibilität
     const ref = refIso(d);
-    if (has(p.geb) && (str(p.geb) > ref || (vmAgeGeb(d) != null && vmAgeGeb(d) > 110))) o.push('Prüfen: Geburtsdatum liegt nach dem Meldetag oder ist unplausibel.');
+    if (has(p.geb) && str(p.geb) > ref) o.push('Prüfen: Geburtsdatum liegt nach dem Meldetag.');
     const st = sichtTs(d), mt = meldeTs(d);
     if (st != null && mt != null && st > mt + 5 * 60000) o.push('Prüfen: letzte Sichtung liegt nach der Meldung.');
-    if (fort(d) === 'mit dem Pkw' && get(d, 'pkw.vorOrt') === 'ja') o.push('Prüfen: Fortbewegung „Pkw“, aber der Pkw steht am üblichen Abstellort – mit welchem Fahrzeug unterwegs?');
-    if (anlass(d).includes('keine') && (anlass(d).length > 1 || suizidStufe(d) || get(d, 'ges.medLeben') === 'ja')) o.push('Prüfen: „keine Gefahr erkennbar“ widerspricht anderen Angaben.');
-    if (has(get(d, 'aus.groesse')) && groesse(d) == null) o.push('Prüfen: Größe in cm angeben (40–230).');
-    else if (groesse(d) != null && a != null && a >= 14 && groesse(d) < 120) o.push('Prüfen: Größe passt nicht zum Alter.');
-    if (fahndung(raw).length > 800) o.push('Fahndungstext ist lang – Freitexte kürzen, damit er funkfähig bleibt.');
-    // 5. Übergabe an die Sachbearbeitung
-    o.push('Übergabe an die Sachbearbeitung (KK) vorbereiten: Ausschreibung und Löschung bei Rückkehr, Konto-/Kartenbewegungen, Social Media, Haus-/Zahnarzt, Vergleichsmaterial nach Rücksprache.');
+    if (fahndung(raw).length > 900) o.push('Fahndungstext ist lang – Freitexte kürzen, damit er funkfähig bleibt.');
     return o;
   }
 
   /* ======================= Personalien (gesondert) ======================= */
   function personalien(raw) {
-    const d = prune(raw), m = get(d, 'melder') || {}, p = vm(d), rows = [];
+    const d = prune(raw), h = hg(d), p = vm(d), rows = [];
     const line = (l, v) => { if (has(v)) rows.push(`${l}: ${str(v)}`); };
     rows.push('Vermisste Person');
-    line('Name', nameOf(p)); line('Geburtsdatum', p.geb ? fmtDate(p.geb) : ''); line('Anschrift', p.anschrift);
+    line('Name', nameOf(p)); line('Geburtsdatum', p.geb ? fmtDate(p.geb) : ''); line('Wohnanschrift', wohnAdr(d) && wohnAdr(d) === abAdr(d) && abName(d) ? `${abName(d)}, ${wohnAdr(d)}` : wohnAdr(d)); line('Abgängig von', abAdr(d) && abAdr(d) !== wohnAdr(d) ? [abName(d), abAdr(d)].filter(Boolean).join(', ') : '');
     if (get(d, 'umf.handy') === 'ja') line('Mobiltelefon', get(d, 'umf.handyNr'));
-    rows.push('', 'Anzeigenerstatter/in');
-    line('Name', nameOf(m)); line('Verhältnis', m.rolle); line('Geburtsdatum', m.geb ? fmtDate(m.geb) : ''); line('Anschrift', m.anschrift); line('Erreichbarkeit', m.tel);
-    const weitere = [['Zuletzt gesehen von', get(d, 'sicht.durch')], ['Einrichtung / Betreuer', get(d, 'vm.einrichtung')], ['Einrichtung / Wohngruppe', get(d, 'mj.einrichtung')]].filter(x => has(x[1]));
-    if (weitere.length) { rows.push('', 'Weitere Beteiligte'); for (const [l, v] of weitere) line(l, v); }
+    rows.push('', 'Hinweisgeber/in');
+    line('Name', hgName(d)); line('Rolle', h.rolle); line('Aufenthaltsort', hgAdr(d)); line('Telefon', h.tel);
+    if (has(get(d, 'sicht.durch'))) { rows.push('', 'Weitere Beteiligte'); line('Zuletzt gesehen von', get(d, 'sicht.durch')); }
     return rows.join('\n');
   }
 
@@ -707,17 +750,72 @@
   }
   const gefahren = raw => eilt(prune(raw));
 
+  /* ======================= Vorgang: Personenbeschreibung als Zusatzbaustein ======================= */
+  /** Übernimmt die Personenbeschreibungen des Vorgangs nach data.pbd und räumt Verweise auf, die es nicht mehr gibt. */
+  function nimmt(data, kx) {
+    if (!data || typeof data !== 'object' || !kx || !kx.vorgang) return false;
+    let ch = false;
+    const by = new Map(arr(kx.beschreibungen).filter(b => b && has(b.id)).map(b => [b.id, b.d]));
+    const neu = by.size ? JSON.parse(JSON.stringify(Object.fromEntries(by))) : undefined;
+    if (stabil(neu) !== stabil(data.pbd)) { if (neu) data.pbd = neu; else delete data.pbd; ch = true; }
+    const alt = get(data, 'beschr.pb');
+    if (alt != null) { const L = arr(alt).filter(id => typeof id === 'string' && by.has(id)); if (stabil(L) !== stabil(alt)) { if (L.length) data.beschr.pb = L; else delete data.beschr.pb; ch = true; } }
+    return ch;
+  }
+  const vg = {
+    art: () => 'vermisst',
+    nutzung: d => arr(get(d, 'beschr.pb')).map(id => ({ id, wer: vmName(d) || 'die vermisste Person' }))
+  };
+  /** Neue Personenbeschreibung: Geschlecht der vermissten Person steht schon drin. */
+  function zusatzVor(type, d) {
+    if (type !== 'pb') return null;
+    const x = vm(d).geschlecht; return x === 'm' || x === 'w' ? { g: x } : null;
+  }
+
+  /* ======================= Ältere Fälle übernehmen ======================= */
+  const ALT_ANLASS = { orient: 'demenz', suizid: 'suizidAnk', med: 'medis', hilflos: 'koerper', witterung: 'witterung', straftat: 'dritte', unfall: 'riskant', untypisch: 'kontakt' };
+  const ALT_ABGESUCHT = { wohnung: ['raeume'], keller: ['raeume'], garage: ['garage', 'garten', 'neben'], fz: ['fz'], nah: ['nah'] };
+  const ALT_ORTUNG = { freigabe: 'Standortfreigabe der Familie', app: '„Wo ist?“ / Google', uhr: 'Smartwatch / GPS-Tracker', auto: 'Fahrzeug-App' };
+  function upgrade(data) {
+    if (!data || typeof data !== 'object' || data.vmv >= 2) return null;
+    const d = JSON.parse(JSON.stringify(data));
+    if (d.melder && typeof d.melder === 'object') {
+      const m = d.melder, h = obj(d.hg);
+      for (const k of ['geschlecht', 'nachname', 'vorname', 'tel', 'rolle', 'geb']) if (has(m[k]) && !has(h[k])) h[k] = m[k];
+      if (has(m.anschrift) && !has(h.anschrift)) h.anschrift = str(m.anschrift);
+      if (has(m.rueck) && !has(h.rueck)) h.rueck = m.rueck;
+      d.hg = h; delete d.melder;
+    }
+    const an = arr(get(d, 'gef.anlass'));
+    if (an.length) { const I = new Set(arr(get(d, 'gef.ind'))); for (const x of an) if (ALT_ANLASS[x]) I.add(ALT_ANLASS[x]); if (I.size) { d.gef = obj(d.gef); d.gef.ind = [...I]; } delete d.gef.anlass; }
+    if (has(get(d, 'gef.warum')) && !has(get(d, 'gef.text'))) { d.gef.text = 'Untypisch, weil ' + str(get(d, 'gef.warum')); delete d.gef.warum; }
+    if (arr(get(d, 'gef.orte')).length) { d.gef.ind = [...new Set([...arr(get(d, 'gef.ind')), 'gefahrort'])]; delete d.gef.orte; }
+    if (has(get(d, 'sicht.ort')) && !has(get(d, 'sicht.wo'))) d.sicht.wo = 'anders';
+    if (Array.isArray(get(d, 'umf.ortung'))) { const L = get(d, 'umf.ortung').map(x => ALT_ORTUNG[x]).filter(Boolean); d.umf.ortung = L.length ? 'ja' : undefined; if (L.length) d.umf.ortungWie = L.join(', '); if (!L.length) delete d.umf.ortung; }
+    if (arr(get(d, 'mn.abgesucht')).some(x => ALT_ABGESUCHT[x])) d.mn.abgesucht = [...new Set(get(d, 'mn.abgesucht').flatMap(x => ALT_ABGESUCHT[x] || (ABGESUCHT.some(y => y[0] === x) ? [x] : [])))];
+    const orte = [...arr(get(d, 'umf.orte')), ...arr(get(d, 'umf.freunde'))].map(x => str(x && typeof x === 'object' ? x.t : x)).filter(Boolean);
+    if (orte.length && !arr(d.anlauf).length) d.anlauf = orte.slice(0, 8).map(t => ({ bez: t }));
+    if (d.umf) { delete d.umf.orte; delete d.umf.freunde; }
+    d.vmv = 2;
+    return d;
+  }
+
+  const seiten = Object.fromEntries(STEPS.map(st => ['seite_' + st.id, raw => seite(st.id, raw)]));
   root.WVermisst = Object.freeze({
-    id: 'vermisst', name: 'Vermisste Person', short: 'Vermisst', kurz: 'VM',
-    desc: 'Sofort: Fahndungstext in vier Schritten · danach Lage, Erstmaßnahmen, Übersicht, Kurzsachverhalt, offene Punkte',
+    id: 'vermisst', name: 'Vermisste Person', short: 'Vermisst', strang: 'Vermisstensache', strangZu: 'zur Vermisstensache', kurz: 'VM',
+    desc: 'Geordnet nach Kategorien: Person, Gefahr, Sichtung, Beschreibung, Hinweisgeber, Suche – je Seite der Text zum Kopieren',
+    intro: 'Seite für Seite: Person, Anlass zur Sorge, letzte Sichtung, Personenbeschreibung, Hinweisgeber, Absuche · Übersicht, Kurzsachverhalt, Fahndungstext',
+    noPreview: true,
     labels: {
       bericht: 'Übersicht',
-      kurzHint: 'Kurzsachverhalt für den Vorgang und die Übergabe – Angaben der anzeigenden Person in indirekter Rede.',
+      kurzHint: 'Kurzsachverhalt für den Vorgang und die Übergabe – Angaben der hinweisgebenden Person in indirekter Rede.',
       fahndungHint: 'Für Leitstelle und Funk: Gefahr zuerst, ohne Diagnosen. Fehlende Angaben stehen in [eckigen Klammern].',
       offenEmpty: 'Alle Angaben aus dem Fragenkatalog sind erfasst.',
       persHint: 'Gesondert von der Übersicht – Telefonnummern und Geburtsdaten der Beteiligten stehen nur hier.',
       newBtn: 'Vermisste Person'
     },
-    steps: STEPS, text, plain, preview, kurzText: kurz, fahndung, offen, personalien, title, subtitle, gefahren, age, prune
+    steps: STEPS, text, plain, preview, kurzText: kurz, fahndung, offen, personalien, title, subtitle, gefahren, age, prune, upgrade,
+    begruendung, vg, kontext: { nimmt }, zusatzVor, ...seiten,
+    core: { IND, GRUPPEN, LAGEN, ORTSTYP, ABGESUCHT, rollen, adr, eilt, groups, seite, sichtOrt, pbText, abKurz }
   });
 })(typeof window !== 'undefined' ? window : globalThis);
