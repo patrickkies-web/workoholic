@@ -51,8 +51,11 @@
   const mitte = P => { const n = P.length || 1; return [P.reduce((s, p) => s + p[0], 0) / n, P.reduce((s, p) => s + p[1], 0) / n]; };
   const winkel = (u, v) => Math.acos(clamp(dot(u, v) / ((len(u) * len(v)) || 1), -1, 1)) * 180 / Math.PI;
 
-  const TOL_KREIS = 0.10;           // so weit dürfen sich zwei Bögen verfehlen, ehe die Ecke als „passt nicht“ gilt
-  const TOL_OK = 0.03, TOL_WARN = 0.10;   // Kontrolle: bis 3 cm passt es, ab 10 cm stimmt sicher ein Maß nicht
+  /* Qualitätssicherung: Jedes Maß wird von Hand eingetragen – gerechnet wird nur zur Kontrolle. Weichen die Maße
+     rechnerisch um mehr als 15 cm voneinander ab, kommt eine Meldung (wegdrücken oder korrigieren). */
+  const TOL = 0.15;
+  const TOL_KREIS = TOL;            // so weit dürfen sich zwei Bögen verfehlen, ehe eine Ecke als „passt nicht“ gilt
+  const TOL_OK = TOL, TOL_WARN = TOL;
   const VORGABE = 5;                // ungefähre Seitenlänge, solange noch nichts gemessen ist
 
   /* ---------- Ecken, Vierecke, Fixpunkte ---------- */
@@ -222,7 +225,7 @@
       }
       if (!neuFest) break;
     }
-    for (const [id, s] of fehlt) out.probleme.push({ p: id, t: `Ecke ${lab(id)}: Die Maße zu ${lab(s.K)} und ${lab(s.M)} passen nicht zusammen (die Bögen verfehlen sich um ${fm(s.fehl)} m).` });
+    for (const [id, s] of fehlt) out.probleme.push({ p: id, K: s.K, M: s.M, t: `Ecke ${lab(id)}: Die Maße zu ${lab(s.K)} und ${lab(s.M)} passen nicht zusammen (die Bögen verfehlen sich um ${fm(s.fehl)} m).` });
     // Ausgleichung über alle Maße zwischen bestimmten Ecken, dann A an den Ursprung, A → B nach rechts
     const F = P.filter(p => fest.has(p.id)).map(p => p.id);
     const obs = [...D].map(([k, v]) => { const [a, b] = k.split('-'); return { k, a, b, v }; }).filter(o => fest.has(o.a) && fest.has(o.b));
@@ -239,7 +242,7 @@
     Q.forEach((q, i) => {
       const u = umlauf(q, lab), kanten = u.kanten.map(k => ({ ...k, v: dd(k.a, k.b) })), n = kanten.filter(k => k.v != null).length;
       const kt = n === 6 ? kontrolle(q.c, dd, pos) : null, w = kt ? kt.w : null;
-      const st = n === 0 ? 'leer' : n < 6 ? 'teil' : w == null ? 'fehler' : Math.abs(w) <= TOL_OK ? 'ok' : Math.abs(w) <= TOL_WARN ? 'warn' : 'fehler';
+      const st = n === 0 ? 'leer' : n < 6 ? 'teil' : w == null ? 'fehler' : Math.abs(w) <= TOL ? 'ok' : 'fehler';
       out.vierecke.push({ id: q.id, nr: i + 1, c: u.c, kanten, n, w, st, fest: q.c.every(c => fest.has(c)) });
     });
     // Fixpunkte: ungefähr angetippt, ab zwei Maßen zu bestimmten Ecken fest
@@ -585,6 +588,33 @@
     return out;
   }
 
+  /* ---------- Qualitätssicherung ---------- */
+  const hash = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; return h.toString(36); };
+  /**
+   * Was rechnerisch nicht passt (mehr als 15 cm): [{ id, sig, t, ed, weg }]. sig = Fingerabdruck der beteiligten Maße –
+   * eine weggedrückte Meldung (data.qs[id] === sig) bleibt weg, bis sich eines dieser Maße ändert.
+   */
+  function befunde(data, L) {
+    L = L || loese(data); const lab = L.lab, weg = obj(data && data.qs), out = [], gemeldet = new Set();
+    const add = (id, werte, t, ed) => { const sig = hash(werte.join('|')); out.push({ id, sig, t, ed, weg: weg[id] === sig }); };
+    for (const q of L.vierecke) {
+      if (q.n < 6 || q.st === 'ok') continue;
+      q.c.forEach(c => gemeldet.add(c));
+      add(q.id, q.kanten.map(k => k.v), q.w == null ? `Viereck ${q.nr}: Diese sechs Maße ergeben kein Viereck.` : `Viereck ${q.nr}: Die zweite Diagonale weicht ${cm(q.w)} cm von dem ab, was die anderen fünf Maße ergeben.`, { t: 'm', k: q.kanten[5].k, q: q.id });
+    }
+    for (const p of L.probleme) if (!gemeldet.has(p.p)) add(p.p, [L.D.get(paar(p.p, p.K)), L.D.get(paar(p.p, p.M)), L.D.get(paar(p.K, p.M))], p.t, { t: 'm', k: paar(p.p, p.K) });
+    for (const f of L.fix) {
+      const fd = fixpunkte(data).find(x => x.id === f.id) || {}, werte = f.ecken.map(pid => `${pid}:${obj(fd.m)[pid]}`), ed = f.ecken.length ? { t: 'f', fid: f.id, pid: f.ecken[0] } : null;
+      if (f.st === 'fehler') add(f.id, werte, `Fixpunkt ${f.l}: ${f.msg}`, ed);
+      else if (f.w != null && f.w > TOL) add(f.id, werte, `Fixpunkt ${f.l}: Ein Maß weicht ${cm(f.w)} cm von dem ab, was die anderen ergeben.`, ed);
+    }
+    if (!out.length && L.kmax && Math.abs(L.kmax.v) > TOL) {
+      const [a, b] = L.kmax.k.split('-');
+      add('netz', [...L.D.values()], `Im ganzen Feld passen die Maße nicht zusammen – die größte Abweichung liegt bei ${lab(a)}–${lab(b)} (${cm(L.kmax.v)} cm).`, { t: 'm', k: L.kmax.k });
+    }
+    return out;
+  }
+
   /* ---------- Text, offene Punkte ---------- */
   function plain(data) {
     data = data || {}; const L = loese(data), K = obj(data.kopf), lab = L.lab, t = ['Monobild-Messblatt'];
@@ -604,16 +634,18 @@
   }
   function offen(data) {
     data = data || {}; const L = loese(data), lab = L.lab, out = [];
+    const B = befunde(data, L), hin = new Set(B.filter(b => b.weg).map(b => b.id));
     for (const q of L.vierecke) {
       const f = q.kanten.filter(k => k.v == null).map(k => `${k.diag ? 'Diagonale ' : ''}${lab(k.a)}–${lab(k.b)}`);
       if (f.length) out.push(`Viereck ${q.nr}: ${f.join(', ')} ${f.length === 1 ? 'fehlt' : 'fehlen'}`);
+      else if (hin.has(q.id)) continue;
       else if (q.st === 'fehler' && q.w == null) out.push(`Viereck ${q.nr}: Die Maße ergeben kein Viereck – prüfen`);
       else if (q.st !== 'ok') out.push(`Viereck ${q.nr}: zweite Diagonale weicht ${cm(q.w)} cm ab – nachmessen`);
     }
-    for (const p of L.probleme) out.push(p.t);
+    for (const p of L.probleme) if (!hin.has(p.p)) out.push(p.t);
     if (!L.fix.length) out.push('Fixpunkt setzen und zu zwei Ecken messen');
     for (const f of L.fix) {
-      if (f.st === 'fehler') out.push(`Fixpunkt ${f.l}: ${f.msg}`);
+      if (f.st === 'fehler' && !hin.has(f.id)) out.push(`Fixpunkt ${f.l}: ${f.msg}`);
       else if (f.st !== 'fest') out.push(`Fixpunkt ${f.l}: ${f.nf === 1 ? 'noch ein Maß' : 'noch zwei Maße'} zu Ecken`);
       if (!f.t) out.push(`Fixpunkt ${f.l}: beschreiben, was es ist`);
     }
@@ -626,21 +658,26 @@
     return { n, alle: ks.size };
   }
 
-  root.WMB_CORE = { zahl, fm, neu, loese, kreise, kontrolle, rand, anfuegen, entfernen, fixNeu, ansicht, blatt, svgVon, pdfVon, pdfText, breite, plain, offen, umlauf, punkte, vierecke, fixpunkte, paar, NICE, TOL_OK, TOL_WARN };
+  root.WMB_CORE = { befunde, TOL, zahl, fm, neu, loese, kreise, kontrolle, rand, anfuegen, entfernen, fixNeu, ansicht, blatt, svgVon, pdfVon, pdfText, breite, plain, offen, umlauf, punkte, vierecke, fixpunkte, paar, NICE, TOL_OK, TOL_WARN };
 
   /* ======================= Oberfläche ======================= */
   const $ = (s, r = document) => r.querySelector(s);
   const esc = escX;
   /* Ansicht (nicht gespeichert): Auswahl, Modus (Anfügen, Fixpunkt setzen), Blattkopf offen, Umrechnung Bild ↔ Meter */
-  const V = { id: null, sel: null, modus: null, kopf: false, tr: null, fokus: null, a4t: 0, von: '' };
-  function open(d) { V.id = d.id; V.sel = null; V.modus = null; V.fokus = null; V.kopf = false; }
+  const V = { id: null, sel: null, modus: null, kopf: false, tr: null, labPos: {}, ed: null, a4t: 0, von: '', qsAn: true, letzt: null };
+  function open(d) { V.id = d.id; V.sel = null; V.modus = null; V.ed = null; V.kopf = false; V.qsAn = true; V.letzt = null; }
   const key = () => 'feld';
   const NAMEN = ['Laternenmast', 'Hausecke', 'Hydrantenschild', 'Verkehrszeichen', 'Baum', 'Kanaldeckel', 'Grenzstein'];
   const gibt = (data, s) => s && (s.t === 'q' ? vierecke(data).some(q => q.id === s.id) : fixpunkte(data).some(f => f.id === s.id));
 
-  /** Das Feld zum Antippen: Vierecke, Ecken, Fixpunkte, beim Anfügen ein „+“ an jeder freien Kante. */
+  /** Kennung eines Maßes im Feld: Kante 'p1-p2' oder Fixpunkt-Strecke 'f:f1|p3'. */
+  const edKey = e => (!e ? '' : e.t === 'm' ? e.k : `f:${e.fid}|${e.pid}`);
+  /**
+   * Das Feld zum Antippen: Vierecke, Ecken, Fixpunkte, an jeder Strecke ihr Maß (antippen = eingeben), beim Anfügen
+   * ein „+“ an jeder freien Kante. Die Fläche ist so breit wie der Bildschirm und gut halb so hoch.
+   */
   function feldSvg(data, L) {
-    const T = ansicht(data), P = punkte(data), Q = vierecke(data), lab = L.lab;
+    const T = ansicht(data), P = punkte(data), Q = vierecke(data);
     const D = {}; for (const p of P) D[p.id] = T.f(L.pos[p.id] || [0, 0]);
     const FX = L.fix.map(f => ({ ...f, d: T.f(f.pos) }));
     const alle = [...Object.values(D), ...FX.map(f => f.d)];
@@ -648,45 +685,114 @@
     for (const [x, y] of alle) { x1 = Math.min(x1, x); y1 = Math.min(y1, y); x2 = Math.max(x2, x); y2 = Math.max(y2, y); }
     // Fixpunkt setzen: rundherum Platz lassen – er liegt meist außerhalb des Felds (Laternenmast, Hausecke)
     if (V.modus === 'fp') { const r = Math.max(x2 - x1, y2 - y1) * 0.6 + 2; x1 -= r; y1 -= r; x2 += r; y2 += r; }
-    const bw = Math.max(x2 - x1, 1), bh = Math.max(y2 - y1, 1), Wd = 360, pad = 42, HM = 500;
-    const s = Math.min((Wd - 2 * pad) / bw, (HM - 2 * pad) / bh, 90), H = clamp(Math.round(bh * s + 2 * pad), 230, HM);
+    const vw = (root.innerWidth || 393), vh = (root.innerHeight || 852);
+    const Wd = clamp(Math.round(vw - 12), 300, 680), HM = clamp(Math.round(vh * 0.68), 360, 760), Hmin = clamp(Math.round(vh * 0.5), 300, 560);
+    const pad = V.modus === 'anf' ? 46 : 30, bw = Math.max(x2 - x1, 1), bh = Math.max(y2 - y1, 1);
+    const s = Math.min((Wd - 2 * pad) / bw, (HM - 2 * pad) / bh, 120), H = clamp(Math.round(bh * s + 2 * pad), Hmin, HM);
     const ox = Wd / 2 - (x1 + x2) / 2 * s, oy = H / 2 - (y1 + y2) / 2 * s;
-    V.tr = { s, ox, oy, W: Wd, H };
+    V.tr = { s, ox, oy, W: Wd, H }; V.labPos = {};
     const S = X => [ox + X[0] * s, oy + X[1] * s], f1 = v => Math.round(v * 10) / 10;
     const selQ = V.sel && V.sel.t === 'q' ? V.sel.id : null, selF = V.sel && V.sel.t === 'f' ? V.sel.id : null;
-    const fsel = selF ? FX.find(f => f.id === selF) : null, fdat = selF ? fixpunkte(data).find(f => f.id === selF) : null;
+    const fsel = selF ? FX.find(f => f.id === selF) : null, ek = edKey(V.ed);
     const LQ = new Map(L.vierecke.map(q => [q.id, q]));
     let o = '';
     for (const q of Q) { const lq = LQ.get(q.id); o += `<polygon class="mb-q${q.id === selQ ? ' sel' : ''}${lq && (lq.st === 'warn' || lq.st === 'fehler') ? ' warn' : ''}" data-mbq="${q.id}" points="${q.c.map(c => S(D[c]).map(f1).join(',')).join(' ')}"/>`; }
-    const gemessen = (a, b) => L.D.has(paar(a, b)), seen = new Set(), ln = (a, b, cls) => { const A = S(D[a]), B = S(D[b]); return `<line class="${cls}" x1="${f1(A[0])}" y1="${f1(A[1])}" x2="${f1(B[0])}" y2="${f1(B[1])}"/>`; };
-    for (const q of Q) for (const [a, b] of diagonalen(q.c)) o += ln(a, b, `mb-d${gemessen(a, b) ? '' : ' off'}`);
-    for (const q of Q) for (const [a, b] of seiten(q.c)) { const k = paar(a, b); if (seen.has(k)) continue; seen.add(k); o += ln(a, b, `mb-s${gemessen(a, b) ? '' : ' off'}`); }
-    for (const f of FX) { const fd = fixpunkte(data).find(x => x.id === f.id) || {}; for (const pid of f.ecken) if (D[pid]) { const A = S(f.d), B = S(D[pid]); o += `<line class="mb-fl${zahl(obj(fd.m)[pid]) == null ? ' off' : ''}" x1="${f1(A[0])}" y1="${f1(A[1])}" x2="${f1(B[0])}" y2="${f1(B[1])}"/>`; } }
+    const gemessen = (a, b) => L.D.has(paar(a, b)), seen = new Set();
+    const ln = (a, b, cls, extra) => { const A = S(D[a]), B = S(D[b]); return `<line class="${cls}" x1="${f1(A[0])}" y1="${f1(A[1])}" x2="${f1(B[0])}" y2="${f1(B[1])}"${extra || ''}/>`; };
+    const kanten = [];
+    for (const q of Q) for (const [a, b] of seiten(q.c)) { const k = paar(a, b); if (!seen.has(k)) { seen.add(k); kanten.push({ a, b, k, diag: false, t: 0.5 }); } }
+    for (const q of Q) diagonalen(q.c).forEach(([a, b], i) => { const k = paar(a, b); if (!seen.has(k)) { seen.add(k); kanten.push({ a, b, k, diag: true, t: i ? 0.7 : 0.3 }); } });
+    for (const e of kanten.filter(x => x.diag)) o += ln(e.a, e.b, `mb-d${gemessen(e.a, e.b) ? '' : ' off'}${e.k === ek ? ' ed' : ''}`);
+    for (const e of kanten.filter(x => !x.diag)) o += ln(e.a, e.b, `mb-s${gemessen(e.a, e.b) ? '' : ' off'}${e.k === ek ? ' ed' : ''}`);
+    for (const e of kanten.filter(x => !x.diag)) o += ln(e.a, e.b, 'mb-sh', ` data-mbed="${e.k}"`);   // breiter Streifen zum Antippen der Seite
+    const fstr = [];
+    for (const f of FX) { const fd = fixpunkte(data).find(x => x.id === f.id) || {}; for (const pid of f.ecken) if (D[pid]) { const A = S(f.d), B = S(D[pid]), v = zahl(obj(fd.m)[pid]); fstr.push({ f, pid, A, B, v }); o += `<line class="mb-fl${v == null ? ' off' : ''}${ek === `f:${f.id}|${pid}` ? ' ed' : ''}" x1="${f1(A[0])}" y1="${f1(A[1])}" x2="${f1(B[0])}" y2="${f1(B[1])}"/>`; } }
     for (const q of L.vierecke) { const z = S(mitte(q.c.map(c => D[c]))); o += `<text class="mb-qn ${q.st}" x="${f1(z[0])}" y="${f1(z[1] + 4)}">${q.nr}</text>`; }
-    const marke = (M, t, leer) => { const w = Math.max(18, t.length * 6.6 + 8); return `<g class="mb-lab${leer ? ' leer' : ''}"><rect x="${f1(M[0] - w / 2)}" y="${f1(M[1] - 8.5)}" width="${f1(w)}" height="17" rx="5"/><text x="${f1(M[0])}" y="${f1(M[1] + 3.8)}">${esc(t)}</text></g>`; };
-    const lq = selQ ? LQ.get(selQ) : null;
-    if (lq) for (const k of lq.kanten) {
-      const ki = lq.kanten.indexOf(k), t = k.diag ? (ki === 4 ? 0.3 : 0.7) : 0.5, A = S(D[k.a]), B = S(D[k.b]);
-      o += marke(add(A, mul(sub(B, A), t)), k.v != null ? fm(k.v) : '?', k.v == null);
-    }
-    if (fsel && fdat) for (const pid of fsel.ecken) if (D[pid]) { const A = S(fsel.d), B = S(D[pid]), v = zahl(obj(fdat.m)[pid]); o += marke(add(A, mul(sub(B, A), 0.5)), v != null ? fm(v) : '?', v == null); }
+    const marke = (M, t, leer, key, attr) => {
+      V.labPos[key] = M;
+      const w = Math.max(22, t.length * 6.6 + 10);
+      return `<g class="mb-lab${leer ? ' leer' : ''}${key === ek ? ' ed' : ''}" ${attr}><rect class="mb-hit" x="${f1(M[0] - w / 2 - 6)}" y="${f1(M[1] - 15)}" width="${f1(w + 12)}" height="30"/><rect x="${f1(M[0] - w / 2)}" y="${f1(M[1] - 9)}" width="${f1(w)}" height="18" rx="5"/><text x="${f1(M[0])}" y="${f1(M[1] + 3.8)}">${esc(t)}</text></g>`;
+    };
+    for (const e of kanten) { const A = S(D[e.a]), B = S(D[e.b]), v = L.D.get(e.k); o += marke(add(A, mul(sub(B, A), e.t)), v != null ? fm(v) : '?', v == null, e.k, `data-mbed="${e.k}"`); }
+    for (const x of fstr) o += marke(add(x.A, mul(sub(x.B, x.A), 0.55)), x.v != null ? fm(x.v) : '?', x.v == null, `f:${x.f.id}|${x.pid}`, `data-mbedf="${x.f.id}|${x.pid}"`);
     for (const p of P) {
       const C = S(D[p.id]), an = fsel && fsel.ecken.includes(p.id);
-      o += `<g class="mb-p${L.fest.has(p.id) ? '' : ' vorl'}${an ? ' an' : ''}${fsel && !an ? ' wahl' : ''}" data-mbp="${p.id}"><circle class="mb-hit" cx="${f1(C[0])}" cy="${f1(C[1])}" r="17"/><rect x="${f1(C[0] - 10)}" y="${f1(C[1] - 10)}" width="20" height="20" rx="5"/><text x="${f1(C[0])}" y="${f1(C[1] + 4)}">${esc(p.l)}</text></g>`;
+      o += `<g class="mb-p${L.fest.has(p.id) ? '' : ' vorl'}${an ? ' an' : ''}${fsel && !an ? ' wahl' : ''}" data-mbp="${p.id}"><circle class="mb-hit" cx="${f1(C[0])}" cy="${f1(C[1])}" r="16"/><rect x="${f1(C[0] - 10)}" y="${f1(C[1] - 10)}" width="20" height="20" rx="5"/><text x="${f1(C[0])}" y="${f1(C[1] + 4)}">${esc(p.l)}</text></g>`;
     }
     for (const f of FX) {
       const C = S(f.d);
       o += `<g class="mb-f${f.st === 'fest' ? '' : ' vorl'}${f.id === selF ? ' sel' : ''}" data-mbf="${f.id}"><circle class="mb-hit" cx="${f1(C[0])}" cy="${f1(C[1])}" r="18"/><circle class="k" cx="${f1(C[0])}" cy="${f1(C[1])}" r="7.5"/><path d="M${f1(C[0] - 4.5)} ${f1(C[1])}H${f1(C[0] + 4.5)}M${f1(C[0])} ${f1(C[1] - 4.5)}V${f1(C[1] + 4.5)}"/><text x="${f1(C[0] + 11)}" y="${f1(C[1] - 7)}">${esc(f.l)}${f.st === 'fest' ? '' : ' ?'}</text></g>`;
     }
     if (V.modus === 'anf') for (const r of rand(data, L)) {
-      const M = add(S(mul(add(D[r.a], D[r.b]), 0.5)), mul(T.f(r.n), 24));
+      const M = add(S(mul(add(D[r.a], D[r.b]), 0.5)), mul(T.f(r.n), 26));
       o += `<g class="mb-h" data-mbe="${r.a}-${r.b}"><circle cx="${f1(M[0])}" cy="${f1(M[1])}" r="14"/><text x="${f1(M[0])}" y="${f1(M[1] + 6)}">+</text></g>`;
     }
     return `<svg id="mbSvg" class="mb-svg${V.modus === 'fp' ? ' fp' : ''}" viewBox="0 0 ${Wd} ${H}" role="img" aria-label="Messfeld: ${Q.length} ${Q.length === 1 ? 'Viereck' : 'Vierecke'}, Ecken ${P.map(p => p.l).join(' ')}">${o}</svg>`;
   }
+  /* ---------- Meldung, wenn Maße rechnerisch nicht passen: erscheint nach der Eingabe, nicht beim Tippen ---------- */
+  function qsHtml(data, L) {
+    if (!V.qsAn) return '';
+    const B = befunde(data, L).filter(b => !b.weg); if (!B.length) return '';
+    const b = B[0];
+    return `<div class="mb-qa" role="alert"><p><b>Rechnerisch wenig sinnvoll.</b> ${esc(b.t)} Vermutlich stimmt ein Maß nicht – bitte prüfen.${B.length > 1 ? ` <span>(${B.length - 1} weitere Meldung${B.length > 2 ? 'en' : ''})</span>` : ''}</p><div class="mb-qab"><button type="button" class="btn btn-light btn-sm" data-mb="qs-fix" data-v="${esc(b.id)}">Korrigieren</button><button type="button" class="btn btn-ghost btn-sm" data-mb="qs-weg" data-v="${esc(b.id)}">Passt so – ausblenden</button></div></div>`;
+  }
+  function qsZeigen(api) { const e = $('#mbQa'); if (e) e.innerHTML = qsHtml(api.d.data, loese(api.d.data)); }
+  /** Eingabe abgeschlossen (Enter, OK, woanders hingetippt): jetzt darf die Meldung kommen. */
+  function fertigGetippt(api) { V.qsAn = true; qsZeigen(api); }
+  /* ---------- Eingabe direkt im Feld: Maß antippen → kleines Feld darüber ---------- */
+  /** Was gerade bearbeitet wird: Beschriftung, Wert, Datenattribut des Eingabefelds. */
+  function edInfo(data, L) {
+    const e = V.ed, lab = L.lab; if (!e) return null;
+    if (e.t === 'm') {
+      const q = L.vierecke.find(x => x.id === (V.sel && V.sel.id) && x.kanten.some(k => k.k === e.k)) || L.vierecke.find(x => x.kanten.some(k => k.k === e.k));
+      const k = q ? q.kanten.find(x => x.k === e.k) : null, [a, b] = k ? [k.a, k.b] : e.k.split('-');
+      return { txt: `${k && k.diag ? 'Diagonale ' : ''}${lab(a)} – ${lab(b)}`, val: obj(data.m)[e.k] || '', attr: ['mbm', e.k] };
+    }
+    const f = fixpunkte(data).find(x => x.id === e.fid);
+    return { txt: `${f ? f.l : '?'} – ${lab(e.pid)}`, val: f ? obj(f.m)[e.pid] || '' : '', attr: ['mbfm', `${e.fid}|${e.pid}`] };
+  }
+  /** Das nächste noch leere Maß im selben Viereck (rundum, dann Diagonalen) bzw. beim selben Fixpunkt. */
+  function naechstes(data, L, e) {
+    if (!e) return null;
+    if (e.t === 'm') {
+      const q = L.vierecke.find(x => x.id === (V.sel && V.sel.id) && x.kanten.some(k => k.k === e.k)) || L.vierecke.find(x => x.kanten.some(k => k.k === e.k)); if (!q) return null;
+      const ks = q.kanten.map(k => k.k), i = ks.indexOf(e.k), k = [...ks.slice(i + 1), ...ks.slice(0, i)].find(x => zahl(obj(data.m)[x]) == null);
+      return k ? { t: 'm', k } : null;
+    }
+    const f = fixpunkte(data).find(x => x.id === e.fid); if (!f) return null;
+    const ps = Object.keys(obj(f.m)), i = ps.indexOf(e.pid), pid = [...ps.slice(i + 1), ...ps.slice(0, i)].find(x => zahl(f.m[x]) == null);
+    return pid ? { t: 'f', fid: e.fid, pid } : null;
+  }
+  /** Lage des Eingabefelds: über dem Maß (oben am Rand darunter), nie über den Rand hinaus. */
+  function edStil() {
+    const p = V.ed && V.labPos && V.labPos[edKey(V.ed)], tr = V.tr; if (!p || !tr) return 'display:none';
+    const x = clamp(p[0], 96, tr.W - 96), unten = p[1] < 84;
+    return `left:${(x / tr.W * 100).toFixed(3)}%;top:${(p[1] / tr.H * 100).toFixed(3)}%;transform:translate(-50%,${unten ? '18px' : 'calc(-100% - 16px)'})`;
+  }
+  function edHtml(data, L) {
+    const i = edInfo(data, L); if (!i) return '';
+    const weiter = !!naechstes(data, L, V.ed);
+    return `<div class="mb-ed" id="mbEd" style="${edStil()}"><label class="mb-edk" for="mbEdI">${esc(i.txt)}</label><span class="mb-edw"><input id="mbEdI" class="input mb-edi${str(i.val) && zahl(i.val) == null ? ' bad' : ''}" data-${i.attr[0]}="${esc(i.attr[1])}" value="${esc(i.val)}" inputmode="decimal" enterkeyhint="${weiter ? 'next' : 'done'}" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="0,00" maxlength="9" aria-label="${esc(i.txt)} in Metern"><i>m</i></span><button type="button" class="mb-edok" data-mb="ed-ok">OK</button></div>`;
+  }
+  /** Eingabefeld auf ein anderes Maß umstellen – dasselbe Feld bleibt fokussiert, die Tastatur bleibt offen. */
+  function edUmstellen(api) {
+    const data = api.d.data, L = loese(data), el = $('#mbEdI'), box = $('#mbEd'), i = edInfo(data, L); if (!el || !box || !i) return;
+    delete el.dataset.mbm; delete el.dataset.mbfm; el.dataset[i.attr[0]] = i.attr[1];
+    el.value = i.val; el.classList.toggle('bad', !!str(i.val) && zahl(i.val) == null);
+    el.setAttribute('enterkeyhint', naechstes(data, L, V.ed) ? 'next' : 'done'); el.setAttribute('aria-label', `${i.txt} in Metern`);
+    const k = box.querySelector('.mb-edk'); if (k) k.textContent = i.txt;
+    nachziehen(api);
+    try { el.select(); } catch (er) { /* egal */ }
+  }
+  function edZu(api) {
+    if (!V.ed) return;
+    V.ed = null; const e = $('#mbEd'); if (e) e.remove();
+    const b = $('#mbSvgBox'); if (b) b.innerHTML = feldSvg(api.d.data, loese(api.d.data));
+    fertigGetippt(api);
+  }
   function standText(data, L) {
-    const z = zaehle(data, L), nf = L.fix.length, warn = L.vierecke.filter(q => q.st === 'warn' || q.st === 'fehler').length;
-    return [`${L.vierecke.length} ${L.vierecke.length === 1 ? 'Viereck' : 'Vierecke'}`, `${z.n} von ${z.alle} Maßen`, nf ? `${nf} ${nf === 1 ? 'Fixpunkt' : 'Fixpunkte'}` : 'noch kein Fixpunkt', warn ? `${warn} ${warn === 1 ? 'Viereck' : 'Vierecke'} prüfen` : ''].filter(Boolean).join(' · ');
+    const z = zaehle(data, L), nf = L.fix.length, warn = befunde(data, L).filter(b => !b.weg).length;
+    return [`${L.vierecke.length} ${L.vierecke.length === 1 ? 'Viereck' : 'Vierecke'}`, `${z.n} von ${z.alle} Maßen`, nf ? `${nf} ${nf === 1 ? 'Fixpunkt' : 'Fixpunkte'}` : 'noch kein Fixpunkt', warn ? `${warn} ${warn === 1 ? 'Meldung' : 'Meldungen'}` : ''].filter(Boolean).join(' · ');
   }
   /** Rückmeldung zum ausgewählten Viereck oder Fixpunkt: { t: Text, c: 'ok' | 'warn' | '' } */
   function selStatus(data, L) {
@@ -697,15 +803,15 @@
       if (f.st === 'fehler') return { t: f.msg + extra, c: 'warn' };
       if (f.st === 'offen') return { t: (f.ecken.length ? 'Maße eintragen – ab dem zweiten liegt der Fixpunkt fest.' : 'Ecken antippen, zu denen gemessen wird – zwei genügen, drei geben eine Kontrolle.') + extra, c: '' };
       if (f.st === 'halb') return { t: `Ein Maß – noch eins zu einer anderen Ecke, dann liegt ${f.l} fest.` + extra, c: '' };
-      if (f.w != null) return f.w <= TOL_OK ? { t: `Lage aus ${f.nf} Maßen – sie passen auf ${cm(f.w)} cm zusammen.` + extra, c: 'ok' } : { t: `Lage aus ${f.nf} Maßen – eines weicht ${cm(f.w)} cm ab. Bitte nachmessen.` + extra, c: 'warn' };
+      if (f.w != null) return f.w <= TOL ? { t: `Lage aus ${f.nf} Maßen – sie passen rechnerisch zusammen (Abweichung ${cm(f.w)} cm).` + extra, c: 'ok' } : { t: `Lage aus ${f.nf} Maßen – rechnerisch passt eines nicht (${cm(f.w)} cm Abweichung).` + extra, c: 'warn' };
       return { t: `Lage aus zwei Maßen bestimmt.${f.g != null && f.g < 0.34 ? ' Die Bögen schneiden sich flach – ein Maß zu einer Ecke, die seitlich liegt, macht die Lage genauer.' : ''}` + extra, c: f.g != null && f.g < 0.34 ? 'warn' : 'ok' };
     }
     const q = V.sel && L.vierecke.find(x => x.id === V.sel.id); if (!q) return { t: '', c: '' };
     const pr = L.probleme.filter(p => q.c.includes(p.p)).map(p => p.t).join(' ');
     if (q.n < 6) { const f = q.kanten.filter(k => k.v == null).map(k => `${k.diag ? 'Diagonale ' : ''}${lab(k.a)}–${lab(k.b)}`); return { t: `${q.n} von 6 Maßen – noch offen: ${f.join(', ')}.${pr ? ' ' + pr : ''}`, c: pr ? 'warn' : '' }; }
     if (q.w == null) return { t: 'Diese sechs Maße ergeben kein Viereck – Komma, Reihenfolge der Ecken oder ein Zahlendreher?', c: 'warn' };
-    if (q.st === 'ok') return { t: `Kontrolle: Die Maße passen zusammen (zweite Diagonale ${cm(q.w)} cm).${pr ? ' ' + pr : ''}`, c: pr ? 'warn' : 'ok' };
-    return { t: `Kontrolle: Die zweite Diagonale weicht ${cm(q.w)} cm ab – eines der sechs Maße stimmt vermutlich nicht. Bitte nachmessen.`, c: 'warn' };
+    if (q.st === 'ok') return { t: `Kontrolle: Die Maße passen rechnerisch zusammen (Abweichung ${cm(q.w)} cm, erlaubt sind 15 cm).${pr ? ' ' + pr : ''}`, c: pr ? 'warn' : 'ok' };
+    return { t: `Rechnerisch passt das nicht: Die zweite Diagonale weicht ${cm(q.w)} cm ab – eines der sechs Maße stimmt vermutlich nicht.`, c: 'warn' };
   }
   const zeile = (attr, lab, val, note) => `<label class="mb-m"><span class="mb-k">${esc(lab)}${note ? `<small>${esc(note)}</small>` : ''}</span><span class="mb-iw"><input class="input mb-i${str(val) && zahl(val) == null ? ' bad' : ''}" ${attr} value="${esc(val || '')}" inputmode="decimal" enterkeyhint="next" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="0,00" maxlength="9" aria-label="${esc(lab)} in Metern"><i>m</i></span></label>`;
   function selHtml(data, L) {
@@ -764,14 +870,16 @@
     const data = d.data, L = loese(data), me = (api.team() || [])[0];
     V.von = me ? [str(me.rank), str(me.name)].filter(Boolean).join(' ') : '';
     if (!gibt(data, V.sel)) V.sel = { t: 'q', id: vierecke(data)[0].id };
+    if (V.ed && (V.modus || (V.ed.t === 'm' ? !L.vierecke.some(q => q.kanten.some(k => k.k === V.ed.k)) : !L.fix.some(f => f.id === V.ed.fid && f.ecken.includes(V.ed.pid))))) V.ed = null;
     const chip = (a, on, l) => `<button type="button" class="chip" data-mb="${a}" aria-pressed="${String(!!on)}">${esc(l)}</button>`;
-    const hin = V.modus === 'anf' ? 'Freie Kante antippen (+) – dort wird das neue Viereck angesetzt.' : V.modus === 'fp' ? 'Ungefähr dorthin tippen, wo der Fixpunkt liegt – zum Beispiel ein Laternenmast oder eine Hausecke.' : V.sel.t === 'f' ? 'Ecken antippen, zu denen vom Fixpunkt aus gemessen wurde.' : '';
+    const hin = V.modus === 'anf' ? 'Freie Kante antippen (+) – dort wird das neue Viereck angesetzt.' : V.modus === 'fp' ? 'Ungefähr dorthin tippen, wo der Fixpunkt liegt – zum Beispiel ein Laternenmast oder eine Hausecke.' : V.sel.t === 'f' ? 'Ecken antippen, zu denen vom Fixpunkt aus gemessen wurde – dann das Maß an der Linie antippen.' : 'Maß an einer Linie antippen, um es einzugeben.';
     return `${api.kopf({ titel: 'Monobild-Messblatt', lead: 'Jedes Viereck rundum von Ecke zu Ecke und über beide Diagonalen messen. Weitere Vierecke an eine freie Kante anfügen, Fixpunkt ungefähr antippen und zu zwei Ecken messen.' })}
       <div class="w-grid sd-grid mb">
         <div class="w-q" data-q="feld">
           <div class="w-chips mb-bar">${chip('anf', V.modus === 'anf', '+ Viereck')}${chip('fp', V.modus === 'fp', '+ Fixpunkt')}${chip('rot', false, 'Drehen')}${chip('sp', !!data.sp, 'Spiegeln')}</div>
           <p class="mb-hin" id="mbHin"${hin ? '' : ' hidden'}>${esc(hin)}</p>
-          <div class="mb-feld" id="mbFeld">${feldSvg(data, L)}</div>
+          <div class="mb-feld" id="mbFeld"><div id="mbSvgBox">${feldSvg(data, L)}</div>${edHtml(data, L)}</div>
+          <div id="mbQa">${qsHtml(data, L)}</div>
           <p class="mb-stand" id="mbStand">${esc(standText(data, L))}</p>
         </div>
         <div class="w-q mb-sel" data-q="sel" id="mbSel">${selHtml(data, L)}</div>
@@ -781,15 +889,16 @@
       ${api.fein({ mehr: '<button type="button" class="link" data-mb="reset">Feld neu beginnen</button>' })}
       ${api.fuss({ weiter: false, back: { label: 'Maße kopieren', plain: true, attr: 'data-mb="kopie"' }, next: { label: 'PDF teilen', attr: 'data-mb="pdf"' } })}`;
   }
+  /** Nach dem Zeichnen: ist ein Maß angetippt, bekommt sein Eingabefeld den Fokus (noch im Tipp – so öffnet iOS die Tastatur). */
   function mounted(host) {
-    if (!V.fokus) return;
-    const el = host.querySelector(`[data-mbfm="${V.fokus}"], [data-mbm="${V.fokus}"]`); V.fokus = null;
-    if (el) { el.focus(); try { el.select(); } catch (e) { /* egal */ } }
+    const el = V.ed && host.querySelector('#mbEdI');
+    if (el) { el.focus({ preventScroll: true }); try { el.select(); } catch (e) { /* egal */ } }
   }
   /** Nach einer Eingabe: Feld, Stand und Rückmeldung neu – die Eingabefelder bleiben stehen (Tastatur bleibt offen). */
   function nachziehen(api) {
     const data = api.d.data, L = loese(data);
-    const f = $('#mbFeld'); if (f) f.innerHTML = feldSvg(data, L);
+    const f = $('#mbSvgBox'); if (f) f.innerHTML = feldSvg(data, L);
+    const ed = $('#mbEd'); if (ed) ed.setAttribute('style', edStil());
     const s = $('#mbStand'); if (s) s.textContent = standText(data, L);
     const q = $('#mbQs'); if (q) { const st = selStatus(data, L); q.className = 'mb-st ' + st.c; q.textContent = st.t; }
     clearTimeout(V.a4t);
@@ -826,6 +935,9 @@
   function click(e, api) {
     const t = e.target; if (!t || !t.closest || !t.closest('#wMain')) return false;
     const d = api.d, data = d.data;
+    if (t.closest('#mbEd')) { if (t.closest('[data-mb="ed-ok"]')) edZu(api); return true; }
+    if (V.ed) edZu(api);   // woanders hingetippt: Eingabe im Feld schließt (der Wert ist schon gespeichert)
+    else if (!V.qsAn) fertigGetippt(api);
     const alt = () => JSON.stringify(data);
     const zurueck = s => () => { for (const k of Object.keys(d.data)) delete d.data[k]; Object.assign(d.data, JSON.parse(s)); V.modus = null; api.touch(d); api.render(); };
     const fertig = (full = true) => { api.persist(full); api.render(); };
@@ -854,9 +966,25 @@
         case 'pdf': pdfRaus(api, true); return true;
         case 'pdfs': pdfRaus(api, false); return true;
         case 'kopie': api.copy(plain(data), b); return true;
+        case 'qs-weg': {
+          const x = befunde(data).find(y => y.id === b.dataset.v); if (!x) { qsZeigen(api); return true; }
+          data.qs = obj(data.qs); data.qs[x.id] = x.sig; api.persist(true); qsZeigen(api);
+          const s2 = $('#mbStand'); if (s2) s2.textContent = standText(data, loese(data));
+          api.toast('Meldung ausgeblendet – sie kommt wieder, wenn sich eines dieser Maße ändert'); return true;
+        }
+        case 'qs-fix': {
+          const x = befunde(data).find(y => y.id === b.dataset.v); if (!x || !x.ed) return true;
+          const L = loese(data);
+          if (x.ed.t === 'm') {
+            const q = x.ed.q || (L.vierecke.find(v => v.kanten.some(k => k.k === x.ed.k)) || {}).id, lq = L.vierecke.find(v => v.id === q);
+            const k = V.letzt && lq && lq.kanten.some(y => y.k === V.letzt) ? V.letzt : x.ed.k;
+            if (q) V.sel = { t: 'q', id: q }; V.ed = { t: 'm', k };
+          } else { V.sel = { t: 'f', id: x.ed.fid }; V.ed = { t: 'f', fid: x.ed.fid, pid: x.ed.pid }; }
+          V.modus = null; api.render(); return true;
+        }
         case 'reset': {
           const s = alt();
-          for (const x of ['p', 'q', 'm', 'f', 'rot', 'sp', 'mst']) delete data[x]; Object.assign(data, neu());
+          for (const x of ['p', 'q', 'm', 'f', 'rot', 'sp', 'mst', 'qs']) delete data[x]; Object.assign(data, neu());
           V.sel = null; V.modus = null; fertig(); api.toast('Feld neu begonnen', { action: { label: 'Rückgängig', fn: zurueck(s) } }); return true;
         }
         default: return false;
@@ -878,6 +1006,14 @@
       api.toast(`Fixpunkt ${f.l} gesetzt – jetzt die Ecken antippen, zu denen gemessen wird`, { action: { label: 'Rückgängig', fn: zurueck(s) } });
       return true;
     }
+    const le = t.closest('[data-mbed]');
+    if (le) {
+      const k = le.dataset.mbed, Q = vierecke(data).filter(q => seiten(q.c).concat(diagonalen(q.c)).some(([a, b]) => paar(a, b) === k));
+      if (!(V.sel && V.sel.t === 'q' && Q.some(q => q.id === V.sel.id)) && Q.length) V.sel = { t: 'q', id: Q[0].id };
+      V.ed = { t: 'm', k }; api.render(); return true;
+    }
+    const lf = t.closest('[data-mbedf]');
+    if (lf) { const [fid, pid] = lf.dataset.mbedf.split('|'); V.sel = { t: 'f', id: fid }; V.ed = { t: 'f', fid, pid }; api.render(); return true; }
     const pe = t.closest('[data-mbp]');
     if (pe && V.sel && V.sel.t === 'f') return fixEcke(api, pe.dataset.mbp);
     const fe = t.closest('[data-mbf]'); if (fe) { V.sel = { t: 'f', id: fe.dataset.mbf }; api.render(); return true; }
@@ -896,20 +1032,33 @@
     if (pid in f.m) {
       const s = JSON.stringify(data), v = str(f.m[pid]); delete f.m[pid]; api.persist(true); api.render();
       if (v) api.toast(`Maß zu ${(punkte(data).find(p => p.id === pid) || {}).l} entfernt`, { action: { label: 'Rückgängig', fn: () => { for (const k of Object.keys(api.d.data)) delete api.d.data[k]; Object.assign(api.d.data, JSON.parse(s)); api.touch(api.d); api.render(); } } });
-    } else { f.m[pid] = ''; V.fokus = `${f.id}|${pid}`; api.persist(true); api.render(); }
+    } else { f.m[pid] = ''; V.ed = { t: 'f', fid: f.id, pid }; api.persist(true); api.render(); }
     return true;
+  }
+  /** Dasselbe Maß steht im Feld und in der Liste darunter: beide zeigen denselben Wert. */
+  function zwilling(el, sel) {
+    const bad = !!str(el.value) && zahl(el.value) == null;
+    for (const x of document.querySelectorAll(`#wMain ${sel}`)) { if (x !== el) x.value = el.value; x.classList.toggle('bad', bad); }
+  }
+  /** Während getippt wird, schweigt die Prüfung – „7“ auf dem Weg zu „7,32“ ist kein Fehler. */
+  function tippt() { if (V.qsAn) { V.qsAn = false; const e = $('#mbQa'); if (e) e.innerHTML = ''; } }
+  /** Feld verlassen (Liste unter der Zeichnung): Eingabe abgeschlossen. */
+  function change(e, api) {
+    const el = e.target; if (!el || !el.matches || !el.matches('#wMain .mb input.mb-i, #wMain .mb input.mb-edi')) return false;
+    fertigGetippt(api); return true;
   }
   function input(e, api) {
     const el = e.target; if (!el || !el.closest || !el.closest('#wMain .mb') || !el.dataset) return false;
     const data = api.d.data, ds = el.dataset, v = el.value;
     if (ds.mbm) {
       data.m = obj(data.m); if (str(v)) data.m[ds.mbm] = v.slice(0, 12); else delete data.m[ds.mbm];
-      el.classList.toggle('bad', !!str(v) && zahl(v) == null); api.persist(false); nachziehen(api); return true;
+      V.letzt = ds.mbm; tippt();
+      zwilling(el, `[data-mbm="${ds.mbm}"]`); api.persist(false); nachziehen(api); return true;
     }
     if (ds.mbfm) {
       const [fid, pid] = ds.mbfm.split('|'), f = fixpunkte(data).find(x => x.id === fid); if (!f) return true;
-      f.m = obj(f.m); f.m[pid] = v.slice(0, 12);
-      el.classList.toggle('bad', !!str(v) && zahl(v) == null); api.persist(false); nachziehen(api); return true;
+      f.m = obj(f.m); f.m[pid] = v.slice(0, 12); tippt();
+      zwilling(el, `[data-mbfm="${ds.mbfm}"]`); api.persist(false); nachziehen(api); return true;
     }
     if (ds.mbft) {
       const f = fixpunkte(data).find(x => x.id === ds.mbft); if (!f) return true;
@@ -921,9 +1070,17 @@
     return false;
   }
   /** Enter springt zum nächsten leeren Maß – so lässt sich ein Viereck rundum eintippen. */
-  function keydown(e) {
-    const el = e.target; if (e.key !== 'Enter' || !el || !el.matches || !el.matches('#wMain .mb input.mb-i')) return false;
-    e.preventDefault();
+  function keydown(e, api) {
+    const el = e.target;
+    if (e.key === 'Enter' && el && el.id === 'mbEdI') {
+      e.preventDefault();
+      const n = naechstes(api.d.data, loese(api.d.data), V.ed);
+      if (n) { V.ed = n; edUmstellen(api); fertigGetippt(api); } else { el.blur(); edZu(api); }
+      return true;
+    }
+    if (e.key === 'Escape' && el && el.id === 'mbEdI') { e.preventDefault(); el.blur(); edZu(api); return true; }
+    if (e.key !== 'Enter' || !el || !el.matches || !el.matches('#wMain .mb input.mb-i')) return false;
+    e.preventDefault(); fertigGetippt(api);
     const all = [...document.querySelectorAll('#mbSel input.mb-i')], i = all.indexOf(el), rest = all.slice(i + 1);
     const n = rest.find(x => !str(x.value)) || rest[0];
     if (n) n.focus(); else el.blur();
@@ -948,6 +1105,6 @@
     title, subtitle, pill, plain, offen,
     text: data => [['', 'Monobild-Messblatt', plain(data), '']],
     preview: () => '', kurzText: () => '', fahndung: () => '', personalien: () => '',
-    screen: { open, render, mounted, click, input, keydown, submit, key }
+    screen: { open, render, mounted, click, input, change, keydown, submit, key }
   });
 })(typeof window !== 'undefined' ? window : globalThis);
