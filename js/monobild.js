@@ -387,8 +387,22 @@
   /** Runde Maßstäbe – alle stehen auf einem üblichen Dreikantmaßstab, so lässt sich auf dem Blatt nachmessen. */
   const NICE = [50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 750, 1000, 1250, 1500, 2000, 2500, 5000];
   const PAGE = { hoch: [210, 297], quer: [297, 210] };
-  const RAND = 9;          // mm Platz für Beschriftungen rund um das Feld
+  const SR = 10;           // Seitenrand in mm
   const KOPF_H = 34;
+  /** Maßstabszahl aufrunden: bis 1:200 in Fünferschritten, darüber in Zehner-, Fünfziger-, Hunderterschritten. */
+  const aufrunden = n => { const st = n <= 200 ? 5 : n <= 500 ? 10 : n <= 2000 ? 50 : 100; return Math.max(20, Math.ceil(n / st - 1e-6) * st); };
+  /** Ausdehnung der Zeichnung auf dem Blatt bei k mm je Meter – Punkte samt Platz für ihre Beschriftung (l, r, t, b in mm). */
+  function ausdehnung(list, k) {
+    let x1 = Infinity, x2 = -Infinity, y1 = Infinity, y2 = -Infinity;
+    for (const p of list) { x1 = Math.min(x1, p.x * k - p.l); x2 = Math.max(x2, p.x * k + p.r); y1 = Math.min(y1, p.y * k - p.t); y2 = Math.max(y2, p.y * k + p.b); }
+    return { x1, y1, w: x2 - x1, h: y2 - y1 };
+  }
+  /** Größtes k (mm je Meter), bei dem die Zeichnung samt Beschriftung in die Fläche aw × ah passt. */
+  function kMax(list, aw, ah) {
+    let lo = 0, hi = 2000;
+    for (let i = 0; i < 60; i++) { const k = (lo + hi) / 2, e = ausdehnung(list, k); if (e.w <= aw && e.h <= ah) lo = k; else hi = k; }
+    return lo;
+  }
   /** Lesbarer Winkel einer Strecke auf dem Blatt (Grad, y nach unten): Schrift nie auf dem Kopf. */
   const lesbar = (A, B) => { let a = Math.atan2(B[1] - A[1], B[0] - A[0]) * 180 / Math.PI; if (a > 90.01) a -= 180; else if (a <= -89.99) a += 180; return a; };
   function kontrollZeile(L) {
@@ -420,27 +434,32 @@
    */
   function blatt(data, opt = {}) {
     data = data || {};
-    const L = opt.L || loese(data), T = ansicht(data), K = obj(data.kopf), P = punkte(data), Q = vierecke(data), lab = L.lab;
-    const D = {}; for (const p of P) if (L.pos[p.id]) D[p.id] = T.f(L.pos[p.id]);
-    const FX = L.fix.map(f => ({ ...f, d: T.f(f.pos) }));
-    const alle = [...Object.values(D), ...FX.map(f => f.d)];
-    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
-    for (const [x, y] of alle) { x1 = Math.min(x1, x); y1 = Math.min(y1, y); x2 = Math.max(x2, x); y2 = Math.max(y2, y); }
-    if (!alle.length) { x1 = y1 = 0; x2 = y2 = 1; }
-    const bw = Math.max(x2 - x1, 0.5), bh = Math.max(y2 - y1, 0.5), mid = [(x1 + x2) / 2, (y1 + y2) / 2];
-    const vorl = P.some(p => !L.fest.has(p.id)) || FX.some(f => f.st !== 'fest');
+    const L = opt.L || loese(data), T0 = ansicht(data), K = obj(data.kopf), P = punkte(data), Q = vierecke(data), lab = L.lab;
+    const vorl = P.some(p => !L.fest.has(p.id)) || L.fix.some(f => f.st !== 'fest');
     const zeilen = fussZeilen(L, vorl);
-    const variante = o => {
-      const [W, H] = PAGE[o], tw = W - 24, Z = zeilen.flatMap(z => umbruch(z, 7, tw)), fh = 14 + Z.length * 3.2, y0 = 12 + KOPF_H + 5, ah = H - 12 - fh - 3 - y0, aw = W - 24;
-      return { o, W, H, Z, fh, x0: 12, y0, aw, ah, nmin: Math.max(bw * 1000 / (aw - 2 * RAND), bh * 1000 / (ah - 2 * RAND)) };
-    };
-    const VS = [variante('hoch'), variante('quer')], rund = n => NICE.find(x => x >= n - 1e-9) || Math.ceil(n / 1000) * 1000;
-    const autoV = VS.map(v => ({ ...v, N: rund(v.nmin) })), auto = autoV[1].N < autoV[0].N ? autoV[1] : autoV[0];
-    let w = null, zuGross = false; const m = Math.round(+data.mst || 0);
-    if (m > 0) { const v = VS.find(x => x.nmin <= m + 1e-9); if (v) w = { ...v, N: m }; else zuGross = true; }
-    if (!w) w = auto;
-    const { W, H, N } = w, k = 1000 / N, cx = w.x0 + w.aw / 2, cy = w.y0 + w.ah / 2;
-    const Z = X => [cx + (X[0] - mid[0]) * k, cy + (X[1] - mid[1]) * k];
+    /* Platz für Beschriftungen: Ecke mit grauem Kästchen rundum 5,2 mm; Fixpunkt rechts mit Name */
+    const fixRechts = f => 2.9 + Math.max(breite(f.l, true, 8), f.t ? breite(kuerze(f.t, false, 6.5, 40), false, 6.5) : 0, f.st === 'fest' ? 0 : breite(`${f.t ? kuerze(f.t, false, 6.5, 40) + ' – ' : ''}Lage noch offen`, false, 6.5));
+    const punkteMit = f => [
+      ...P.filter(p => L.pos[p.id]).map(p => { const [x, y] = f(L.pos[p.id]); return { x, y, l: 5.2, r: 5.2, t: 5.2, b: 5.2 }; }),
+      ...L.fix.map(fx => { const [x, y] = f(fx.pos); return { x, y, l: 2, r: fixRechts(fx), t: 4.8, b: fx.t || fx.st !== 'fest' ? 3.4 : 2 }; })
+    ];
+    /* Größtmöglich: Hoch- oder Querformat, die Zeichnung wie am Bildschirm oder um 90° gedreht – was den größten Maßstab gibt */
+    const kand = [];
+    for (const off of data.blattWie ? [0] : [0, 90]) {
+      const f = X => rotiere(T0.f(X), off), list = punkteMit(f);
+      for (const o of ['hoch', 'quer']) {
+        const [W, H] = PAGE[o], Z = zeilen.flatMap(z => umbruch(z, 7, W - 2 * SR)), fh = 14 + Z.length * 3.2, y0 = SR + KOPF_H + 4, aw = W - 2 * SR, ah = H - SR - fh - 2 - y0;
+        kand.push({ off, o, W, H, Z, fh, x0: SR, y0, aw, ah, f, list, kmax: kMax(list, aw, ah) });
+      }
+    }
+    const best = kand.reduce((a, b) => (b.kmax > a.kmax + 1e-9 ? b : a)), autoN = aufrunden(1000 / best.kmax);
+    let w = { ...best, N: autoN }, zuGross = false; const m = Math.round(+data.mst || 0);
+    if (m > 0) { const c = kand.filter(x => 1000 / m <= x.kmax + 1e-12); if (c.length) w = { ...(c.find(x => x.off === best.off && x.o === best.o) || c.find(x => x.off === 0) || c[0]), N: m }; else zuGross = true; }
+    const { W, H, N } = w, k = 1000 / N, e = ausdehnung(w.list, k);
+    const ox = w.x0 + (w.aw - e.w) / 2 - e.x1, oy = w.y0 + (w.ah - e.h) / 2 - e.y1;
+    const D = {}; for (const p of P) if (L.pos[p.id]) D[p.id] = w.f(L.pos[p.id]);
+    const FX = L.fix.map(f => ({ ...f, d: w.f(f.pos) }));
+    const Z = X => [ox + X[0] * k, oy + X[1] * k];
     const prims = [];
     const linie = (a, b, lw, g, dash) => prims.push({ t: 'l', a, b, w: lw, g, dash: dash || null });
     const flaeche = (pts, o) => prims.push({ t: 'p', pts, close: true, fill: o.fill, stroke: o.stroke, w: o.w || 0.15, dash: o.dash || null });
@@ -452,7 +471,7 @@
       if (t) { const B = add(M, mul(ey, sz * 0.36)); text(B[0], B[1], pt, t, { rot: ang, an: 'c' }); }
     };
     /* Kopf wie auf dem Vordruck */
-    const hx = 12, hy = 12, hw = W - 24, col = hx + hw * 0.6;
+    const hx = SR, hy = SR, hw = W - 2 * SR, col = hx + hw * 0.6;
     flaeche([[hx, hy], [hx + hw, hy], [hx + hw, hy + KOPF_H], [hx, hy + KOPF_H]], { stroke: 0, w: 0.35 });
     linie([hx, hy + 9], [hx + hw, hy + 9], 0.25, 0); linie([hx, hy + 21.5], [hx + hw, hy + 21.5], 0.2, 0); linie([col, hy + 9], [col, hy + KOPF_H], 0.2, 0);
     text(W / 2, hy + 6.4, 12, 'Monobild – Messblatt', { b: true, an: 'c' });
@@ -503,18 +522,18 @@
       if (t || !fest) text(C[0] + 2.4, C[1] + 2.0, 6.5, fest ? t : `${t ? t + ' – ' : ''}Lage noch offen`, { g: fest ? 0.15 : 0.45 });
     }
     /* Fuß: Maßstabsleiste und Hinweise */
-    const fy = H - 12 - w.fh + 2;
+    const fy = H - SR - w.fh + 2;
     const LB = [0.5, 1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000];
-    let lm = LB[0]; for (const x of LB) if (x * k <= 75) lm = x;
+    let lm = LB[0]; for (const x of LB) if (x * k <= 90) lm = x;
     const teile = [1, 10, 100, 1000].includes(lm) ? 10 : [2, 20, 200, 2000].includes(lm) ? 4 : 5, lmm = lm * k, sw = lmm / teile;
-    for (let i = 0; i < teile; i++) flaeche([[12 + i * sw, fy], [12 + (i + 1) * sw, fy], [12 + (i + 1) * sw, fy + 1.6], [12 + i * sw, fy + 1.6]], { fill: i % 2 ? 1 : 0, stroke: 0, w: 0.12 });
+    for (let i = 0; i < teile; i++) flaeche([[SR + i * sw, fy], [SR + (i + 1) * sw, fy], [SR + (i + 1) * sw, fy + 1.6], [SR + i * sw, fy + 1.6]], { fill: i % 2 ? 1 : 0, stroke: 0, w: 0.12 });
     const lz = v => String(v).replace('.', ',');
-    text(12, fy + 4.6, 6.5, '0', { an: 'c' }); text(12 + lmm / 2, fy + 4.6, 6.5, lz(lm / 2), { an: 'c' }); text(12 + lmm, fy + 4.6, 6.5, `${lz(lm)} m`, { an: 'c' });
-    const tx = 12 + lmm + 9;
+    text(SR, fy + 4.6, 6.5, '0', { an: 'c' }); text(SR + lmm / 2, fy + 4.6, 6.5, lz(lm / 2), { an: 'c' }); text(SR + lmm, fy + 4.6, 6.5, `${lz(lm)} m`, { an: 'c' });
+    const tx = SR + lmm + 9;
     text(tx, fy + 1.6, 9, `Maßstab 1 : ${N}`, { b: true });
     text(tx, fy + 5.4, 7, `1 cm auf dem Blatt = ${fm(N / 100)} m · ${w.o === 'quer' ? 'Querformat' : 'Hochformat'} A4`, { g: 0.25 });
-    w.Z.forEach((z, i) => text(12, fy + 11 + i * 3.2, 7, z, { g: 0.2 }));
-    return { prims, W, H, o: w.o, N, auto: auto.N, autoO: auto.o, zuGross, mmProM: k, leiste: { x: 12, y: fy, mm: lmm, m: lm }, Z: w.Z };
+    w.Z.forEach((z, i) => text(SR, fy + 11 + i * 3.2, 7, z, { g: 0.2 }));
+    return { prims, W, H, o: w.o, off: w.off, N, auto: autoN, zuGross, mmProM: k, leiste: { x: SR, y: fy, mm: lmm, m: lm }, Z: w.Z, flaeche: { x: w.x0, y: w.y0, w: w.aw, h: w.ah }, ausdehnung: { x: ox + e.x1, y: oy + e.y1, w: e.w, h: e.h } };
   }
 
   /* ---------- Vorschau (SVG) und PDF aus denselben Zeichenbefehlen ---------- */
@@ -849,11 +868,11 @@
       <div class="mb-kg">${f('ort', 'Unfallort', 'Straße, Hausnummer, Ort')}${f('az', 'AZ', 'Aktenzeichen')}${f('zeit', 'Unfallzeit', zeitVorschlag(data))}${f('von', 'gefertigt von', V.von || 'Name')}</div></details>`;
   }
   function a4Info(B) {
-    return `${B.o === 'quer' ? 'Querformat' : 'Hochformat'} · Maßstab 1:${B.N} · 1 cm auf dem Blatt = ${fm(B.N / 100)} m.${B.zuGross ? ' Der gewählte Maßstab passt nicht aufs Blatt – es gilt der passende.' : ''} Beim Drucken „Tatsächliche Größe“ (100 %) wählen – die Maßstabsleiste zeigt, ob es stimmt.`;
+    return `${B.o === 'quer' ? 'Querformat' : 'Hochformat'} · Maßstab 1:${B.N} · 1 cm auf dem Blatt = ${fm(B.N / 100)} m.${B.off ? ' Die Zeichnung steht um 90° gedreht, so wird sie am größten.' : ''}${B.zuGross ? ' Der gewählte Maßstab passt nicht aufs Blatt – es gilt der größtmögliche.' : ''} Beim Drucken „Tatsächliche Größe“ (100 %) wählen – die Maßstabsleiste zeigt, ob es stimmt.`;
   }
   function mstChips(data, B) {
-    const m = Math.round(+data.mst || 0), wahl = NICE.filter(n => n >= B.auto).slice(0, 5);
-    return `<button type="button" class="chip" data-mb="mst" data-v="0" aria-pressed="${String(!m || B.zuGross)}">Passend · 1:${B.auto}</button>${wahl.filter(n => n !== B.auto).slice(0, 4).map(n => `<button type="button" class="chip" data-mb="mst" data-v="${n}" aria-pressed="${String(m === n && !B.zuGross)}">1:${n}</button>`).join('')}`;
+    const m = Math.round(+data.mst || 0), wahl = NICE.filter(n => n > B.auto).slice(0, 3);
+    return `<button type="button" class="chip" data-mb="mst" data-v="0" aria-pressed="${String(!m || B.zuGross)}">Größtmöglich · 1:${B.auto}</button>${wahl.map(n => `<button type="button" class="chip" data-mb="mst" data-v="${n}" aria-pressed="${String(m === n && !B.zuGross)}">1:${n}</button>`).join('')}<button type="button" class="chip" data-mb="bw" aria-pressed="${String(!!data.blattWie)}">Ausrichtung wie am Bildschirm</button>`;
   }
   function a4Html(data, L) {
     const B = blatt(data, { L, von: V.von });
@@ -951,6 +970,7 @@
         case 'sp': if (data.sp) delete data.sp; else data.sp = true; fertig(); return true;
         case 'kopf': V.kopf = !V.kopf; return false;   // <details> klappt selbst auf
         case 'mst': { const n = Math.round(+b.dataset.v || 0); if (n > 0) data.mst = n; else delete data.mst; fertig(); return true; }
+        case 'bw': if (data.blattWie) delete data.blattWie; else data.blattWie = true; fertig(); return true;
         case 'del-q': {
           const s = alt(), q = vierecke(data).find(x => x.id === V.sel.id), nr = q ? vierecke(data).indexOf(q) + 1 : 0, r = entfernen(data, V.sel.id);
           if (r.fehler) { api.toast(r.fehler); return true; }
@@ -984,7 +1004,7 @@
         }
         case 'reset': {
           const s = alt();
-          for (const x of ['p', 'q', 'm', 'f', 'rot', 'sp', 'mst', 'qs']) delete data[x]; Object.assign(data, neu());
+          for (const x of ['p', 'q', 'm', 'f', 'rot', 'sp', 'mst', 'qs', 'blattWie']) delete data[x]; Object.assign(data, neu());
           V.sel = null; V.modus = null; fertig(); api.toast('Feld neu begonnen', { action: { label: 'Rückgängig', fn: zurueck(s) } }); return true;
         }
         default: return false;
